@@ -140,8 +140,11 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="Lib.cpp" />
-    <ClCompile Include="Main.cpp" />
+    <ClInclude Include="Lucide.hpp" />
+    <ClInclude Include="Lib.hpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Demo.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
