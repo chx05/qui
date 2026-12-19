@@ -53,12 +53,13 @@ int main() {
         tab_title,
         tab_description,
         Spacer(0.0f, 8.0f),
-        Button(IconedText(Lucide::log_out, "Log Out"), { .width = 120.0f, .height = 38.0f, .on_click = logout })
+        Button(Icon(Lucide::log_out), {.width = 120.0f, .height = 38.0f, .on_click = logout})
     );
 
+    auto starting_tab = IconedText(Lucide::gauge, "Dashboard");
     TabsList tabs({
-        .initial_tabs = { "Dashboard" },
-        .available_tabs = { IconedText(Lucide::gauge, "Dashboard"), IconedText(Lucide::users, "Customers"), IconedText(Lucide::briefcase_business, "Services"), IconedText(Lucide::file_text, "Documents"), IconedText(Lucide::receipt_text, "Invoices") },
+        .initial_tabs = { starting_tab },
+        .available_tabs = { starting_tab, IconedText(Lucide::users, "Customers"), IconedText(Lucide::briefcase_business, "Services"), IconedText(Lucide::file_text, "Documents"), IconedText(Lucide::receipt_text, "Invoices") },
         .closable = true,
         .addable = true,
         .on_select = [&](const std::string& tab_name) {
@@ -69,7 +70,7 @@ int main() {
     });
 
     app.add_state("login_state",
-        Window({ .mode = WindowMode::Card, .width = 300.0f },
+        Window({ .mode = WindowMode::Card, .width = 280.0f },
             BoldText("Sign In", { .profile = Profile::TextDisabled }),
             login_state_body
         )
