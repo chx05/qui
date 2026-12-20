@@ -204,6 +204,8 @@ namespace qui {
         Rgba error = { 176, 40, 40 };
         Rgba shadow = { 0, 0, 0, 255 };
         float shadow_intensity = 1.0f;
+        Rgba success = { 74, 200, 130 };
+        Rgba warning = { 242, 194, 78 };
     };
 
     enum class ColorSlot {
@@ -233,6 +235,10 @@ namespace qui {
         Error,
         ErrorHovered,
         ErrorActive,
+        CardBg,
+        CardBgHovered,
+        Success,
+        Warning,
         Count
     };
 
@@ -242,6 +248,8 @@ namespace qui {
         Primary,
         DisabledPrimary,
         Error,
+        Success,
+        Warning,
     };
 
     enum class TextSize {
@@ -301,6 +309,8 @@ namespace qui {
         case Profile::Primary:         return ColorSlot::Primary;
         case Profile::DisabledPrimary: return ColorSlot::DisabledPrimary;
         case Profile::Error:           return ColorSlot::Error;
+        case Profile::Success:         return ColorSlot::Success;
+        case Profile::Warning:         return ColorSlot::Warning;
         case Profile::Text:
         default:                       return ColorSlot::Text;
         }
@@ -310,6 +320,9 @@ namespace qui {
         float window_rounding = 16.0f;
         float frame_rounding = 9.0f;
         float popup_rounding = 16.0f;
+        float card_rounding = 14.0f;
+        float card_padding = 18.0f;
+        Shadow card_shadow = { { 0, 0, 0, 255 }, 0.28f, 10.0f,{ 0.0f, 3.0f } };
         Vector2 window_padding = { 24.0f, 24.0f };
         Vector2 frame_padding = { 12.0f, 8.0f };
         Vector2 item_spacing = { 10.0f, 12.0f };
@@ -382,6 +395,9 @@ namespace qui {
         const float si = std::max(0.0f, colors.shadow_intensity);
         s.window_shadow = { colors.shadow, (92.0f / 255.0f) * si, 27.0f, { 0.0f, 6.0f } };
         s.popup_shadow = { colors.shadow, (95.0f / 255.0f) * si, 22.0f, { 0.0f, 6.0f } };
+        s.card_rounding = 14.0f * dpi_scale;
+        s.card_padding = 18.0f * dpi_scale;
+        s.card_shadow = { colors.shadow, 0.28f * si, 10.0f,{ 0.0f, 3.0f } };
         s.dropdown_shadow = { colors.shadow, (80.0f / 255.0f) * si, 14.0f, { 0.0f, 4.0f } };
         s.tab_shadow = { colors.shadow, 0.18f * si, 4.0f, { 0.0f, 1.0f } };
 
@@ -414,6 +430,10 @@ namespace qui {
         s.color(ColorSlot::Error) = colors.error;
         s.color(ColorSlot::ErrorHovered) = Rgba::lerp(colors.error, white, 0.10f);
         s.color(ColorSlot::ErrorActive) = Rgba::lerp(colors.error, white, 0.20f);
+        s.color(ColorSlot::CardBg) = Rgba::lerp(colors.bg, colors.text, 0.055f);
+        s.color(ColorSlot::CardBgHovered) = Rgba::lerp(colors.bg, colors.text, 0.095f);
+        s.color(ColorSlot::Success) = colors.success;
+        s.color(ColorSlot::Warning) = colors.warning;
     }
 
     // ------------------------------------------------------------------
@@ -1954,6 +1974,493 @@ namespace qui {
             TextBox::render({ bounds.x, input_y, bounds.width, input_h });
         }
     };
+
+    // ------------------------------------------------------------------
+    // Display, surface & container components
+    // ------------------------------------------------------------------
+
+    struct DividerOptions {
+        float thickness = 1.0f;
+        float alpha = 0.55f;
+        std::optional<Rgba> color;
+    };
+
+    struct Divider : Component {
+        DividerOptions options;
+
+        explicit Divider(DividerOptions opts = {})
+            : options(std::move(opts)) {
+        }
+
+        bool expands_x() const override { return true; }
+
+        LayoutSize measure(float available_w, float /*available_h*/) override {
+            const float s = g_ctx.dpi_scale;
+            return { std::max(0.0f, available_w), std::max(1.0f, options.thickness * s) };
+        }
+
+        void render(Rectangle bounds) override {
+            if (bounds.width <= 0.5f) return;
+            const float s = g_ctx.dpi_scale;
+            const float h = std::max(1.0f, options.thickness * s);
+            const Rgba base = options.color ? *options.color : g_style.color(ColorSlot::Border);
+            detail::draw_sdf_rect(
+                { bounds.x, bounds.y + (bounds.height - h) * 0.5f, bounds.width, h },
+                h * 0.5f,
+                apply_content_alpha(base.with_alpha(options.alpha).to_color())
+            );
+        }
+    };
+
+    struct BadgeOptions {
+        Profile profile = Profile::Primary;
+        bool dot = true;
+        float padding_x = 10.0f;
+        float padding_y = 4.0f;
+    };
+
+    struct Badge : Component {
+        Label label;
+        BadgeOptions options;
+
+        explicit Badge(Label label = "", BadgeOptions opts = {})
+            : label(std::move(label)), options(std::move(opts)) {
+        }
+
+        LayoutSize measure(float /*available_w*/, float /*available_h*/) override {
+            const float s = g_ctx.dpi_scale;
+            const LayoutSize lbl_sz = label.measure(FLT_MAX, FLT_MAX, TextSize::Regular, true);
+            const float dot_w = options.dot ? (12.0f * s) : 0.0f;
+            return {
+                dot_w + lbl_sz.width + options.padding_x * 2.0f * s,
+                std::max(lbl_sz.height, 8.0f * s) + options.padding_y * 2.0f * s
+            };
+        }
+
+        void render(Rectangle bounds) override {
+            const float s = g_ctx.dpi_scale;
+            const LayoutSize lbl_sz = label.measure(FLT_MAX, FLT_MAX, TextSize::Regular, true);
+            const float dot_d = 6.0f * s;
+            const float dot_gap = 6.0f * s;
+            const float pad_x = options.padding_x * s;
+            const float pad_y = options.padding_y * s;
+            const float w = (options.dot ? (dot_d + dot_gap) : 0.0f) + lbl_sz.width + pad_x * 2.0f;
+            const float h = std::max(lbl_sz.height, 8.0f * s) + pad_y * 2.0f;
+            const Rectangle pill = { bounds.x, bounds.y + (bounds.height - h) * 0.5f, w, h };
+
+            const Rgba accent = g_style.color(profile_to_color_slot(options.profile));
+            const Rgba bg = accent.with_alpha(0.16f);
+            const Rgba border = accent.with_alpha(0.42f);
+            const Rgba fg = Rgba::lerp(accent, Rgba(255, 255, 255, 255), 0.12f);
+
+            detail::draw_sdf_rect(pill, h * 0.5f, apply_content_alpha(bg.to_color()),
+                1.0f * s, apply_content_alpha(border.to_color()));
+
+            float x = pill.x + pad_x;
+            if (options.dot) {
+                detail::draw_sdf_rect(
+                    { x, pill.y + (h - dot_d) * 0.5f, dot_d, dot_d },
+                    dot_d * 0.5f,
+                    apply_content_alpha(accent.to_color())
+                );
+                x += dot_d + dot_gap;
+            }
+
+            label.render({ x, pill.y + (h - lbl_sz.height) * 0.5f, lbl_sz.width, lbl_sz.height },
+                &fg, 1.0f, TextSize::Regular, true);
+        }
+    };
+
+    struct CardOptions {
+        float padding = -1.0f;
+        float rounding = -1.0f;
+        bool expand_x = false;
+        bool expand_y = false;
+        bool hover_effect = true;
+        std::optional<Profile> accent_profile;
+        std::optional<Shadow> shadow;
+        callback_t on_click;
+    };
+
+    inline void draw_card_surface(Rectangle bounds, float hover_anim, bool active,
+        float rounding = -1.0f, const std::optional<Profile>& accent_profile = std::nullopt,
+        const std::optional<Shadow>& shadow_override = std::nullopt) {
+        const float s = g_ctx.dpi_scale;
+        const float r = (rounding >= 0.0f) ? (rounding * s) : g_style.card_rounding;
+
+        const Rgba bg = Rgba::lerp(
+            g_style.color(ColorSlot::CardBg),
+            g_style.color(ColorSlot::CardBgHovered),
+            hover_anim
+        );
+        const Rgba accent = accent_profile ? g_style.color(profile_to_color_slot(*accent_profile)) : g_style.color(ColorSlot::Primary);
+        const Rgba border_hover = accent_profile ? accent.with_alpha(0.60f) : Rgba::lerp(g_style.color(ColorSlot::Border), accent, 0.55f);
+        const Rgba border = Rgba::lerp(g_style.color(ColorSlot::Border).with_alpha(0.65f), border_hover, hover_anim);
+
+        const Shadow& sh = shadow_override ? *shadow_override : g_style.card_shadow;
+        const float shift_y = -2.0f * s * hover_anim + (active ? 1.5f * s : 0.0f);
+        const Rectangle box = { bounds.x, bounds.y + shift_y, bounds.width, bounds.height };
+
+        detail::draw_sdf_rect(
+            box,
+            r,
+            apply_content_alpha(bg.to_color()),
+            g_style.frame_border_size,
+            apply_content_alpha(border.to_color()),
+            sh.spread * s * (1.0f + 0.25f * hover_anim),
+            { sh.offset.x * s, (sh.offset.y + 2.0f * hover_anim) * s },
+            apply_content_alpha(sh.effective_color(1.0f + 0.20f * hover_anim).to_color()),
+            apply_content_alpha(Color{ 255, 255, 255, 18 })
+        );
+
+        if (accent_profile) {
+            const float bar_w = 3.5f * s;
+            const float inset_y = std::min(r, box.height * 0.35f);
+            const float bar_h = std::max(0.0f, box.height - inset_y * 2.0f);
+            if (bar_h > 1.0f) {
+                detail::draw_sdf_rect(
+                    { box.x + 1.0f * s, box.y + inset_y, bar_w, bar_h },
+                    bar_w * 0.5f,
+                    apply_content_alpha(accent.with_alpha(0.75f + 0.25f * hover_anim).to_color())
+                );
+            }
+        }
+    }
+
+    struct Card : Component {
+        Child content;
+        CardOptions options;
+        callback_t on_click;
+        float hover_anim = 0.0f;
+
+        template <typename T>
+            requires std::is_base_of_v<Component, std::remove_cvref_t<T>>
+        explicit Card(T&& child, CardOptions opts = {})
+            : content(make_child(std::forward<T>(child))), options(std::move(opts)) {
+            on_click = std::move(options.on_click);
+            options.on_click = {};
+        }
+
+        bool expands_x() const override { return options.expand_x; }
+        bool expands_y() const override { return options.expand_y; }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = (options.padding >= 0.0f) ? (options.padding * s) : g_style.card_padding;
+            const float accent_pad = options.accent_profile ? (4.0f * s) : 0.0f;
+            const float inner_w = std::max(0.0f, available_w - pad * 2.0f - accent_pad);
+            const float inner_h = std::max(0.0f, available_h - pad * 2.0f);
+            const LayoutSize sz = content ? content->measure(inner_w, inner_h) : LayoutSize{};
+            return { sz.width + pad * 2.0f + accent_pad, sz.height + pad * 2.0f };
+        }
+
+        void render(Rectangle bounds) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = (options.padding >= 0.0f) ? (options.padding * s) : g_style.card_padding;
+            const float accent_pad = options.accent_profile ? (4.0f * s) : 0.0f;
+
+            bool hovered = false;
+            bool active = false;
+            bool clicked = false;
+            if (on_click) {
+                clicked = item_behavior(id, is_rect_hovered(bounds), &hovered, &active);
+                if (hovered) g_ctx.requested_cursor = MOUSE_CURSOR_POINTING_HAND;
+            }
+            else if (options.hover_effect) {
+                hovered = is_rect_hovered(bounds);
+            }
+
+            const float dt = std::min(GetFrameTime(), 0.05f);
+            const float target = (options.hover_effect && hovered) ? 1.0f : 0.0f;
+            hover_anim += (target - hover_anim) * std::clamp(dt * 12.0f, 0.0f, 1.0f);
+            if (hover_anim < 0.001f) hover_anim = 0.0f;
+            if (hover_anim > 0.999f) hover_anim = 1.0f;
+
+            draw_card_surface(bounds, hover_anim, active, options.rounding, options.accent_profile, options.shadow);
+
+            if (content) {
+                const float shift_y = -2.0f * s * hover_anim + (active ? 1.5f * s : 0.0f);
+                content->render({
+                    bounds.x + pad + accent_pad,
+                    bounds.y + pad + shift_y,
+                    std::max(0.0f, bounds.width - pad * 2.0f - accent_pad),
+                    std::max(0.0f, bounds.height - pad * 2.0f)
+                    });
+            }
+
+            if (clicked && on_click) on_click();
+        }
+    };
+
+    struct ScrollViewOptions {
+        float padding = 0.0f;
+        float wheel_speed = 48.0f;
+        bool expand_x = true;
+        bool expand_y = true;
+    };
+
+    struct ScrollView : Component {
+        Child content;
+        ScrollViewOptions options;
+
+        float scroll_y = 0.0f;
+        float content_h = 0.0f;
+        bool dragging_bar = false;
+        float drag_offset = 0.0f;
+
+        template <typename T>
+            requires std::is_base_of_v<Component, std::remove_cvref_t<T>>
+        explicit ScrollView(T&& child, ScrollViewOptions opts = {})
+            : content(make_child(std::forward<T>(child))), options(std::move(opts)) {
+        }
+
+        bool expands_x() const override { return options.expand_x; }
+        bool expands_y() const override { return options.expand_y; }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = options.padding * s;
+            const float inner_w = std::max(0.0f, available_w - pad * 2.0f);
+            const LayoutSize sz = content ? content->measure(inner_w, FLT_MAX) : LayoutSize{};
+            const float h = (available_h > 0.0f && available_h < FLT_MAX * 0.5f)
+                ? std::min(available_h, sz.height + pad * 2.0f)
+                : (sz.height + pad * 2.0f);
+            return { options.expand_x ? available_w : (sz.width + pad * 2.0f), h };
+        }
+
+        void render(Rectangle bounds) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = options.padding * s;
+            const float inner_x = bounds.x + pad;
+            const float inner_y = bounds.y + pad;
+            const float inner_w = std::max(0.0f, bounds.width - pad * 2.0f);
+            const float view_h = std::max(0.0f, bounds.height - pad * 2.0f);
+
+            const LayoutSize sz = content ? content->measure(inner_w, FLT_MAX) : LayoutSize{};
+            content_h = sz.height;
+            const float max_scroll = std::max(0.0f, content_h - view_h);
+
+            if (is_rect_hovered(bounds) && max_scroll > 0.5f) {
+                const float wheel = GetMouseWheelMove();
+                if (wheel != 0.0f) scroll_y -= wheel * options.wheel_speed * s;
+            }
+            scroll_y = std::clamp(scroll_y, 0.0f, max_scroll);
+
+            detail::push_scissor(bounds);
+            if (content) {
+                content->render({ inner_x, inner_y - scroll_y, inner_w, std::max(view_h, content_h) });
+            }
+            detail::pop_scissor();
+
+            if (max_scroll > 1.0f) {
+                const float bar_w = g_style.scrollbar_size;
+                const float track_y = bounds.y + 4.0f * s;
+                const float track_h = std::max(1.0f, bounds.height - 8.0f * s);
+                const float thumb_h = std::max(24.0f * s, track_h * (view_h / std::max(1.0f, content_h)));
+                const float thumb_y = track_y + (track_h - thumb_h) * (scroll_y / max_scroll);
+                const Rectangle thumb_rect = { bounds.x + bounds.width - bar_w, thumb_y, bar_w, thumb_h };
+
+                const widget_id_t bar_id = hash_id_with_seed("VScrollBar", id);
+                const bool bar_allow_hover = (g_ctx.active_item_id == 0 && (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+                    || (g_ctx.active_item_id == bar_id);
+                const bool thumb_hovered = bar_allow_hover && is_rect_hovered({ thumb_rect.x - 5.0f * s, thumb_rect.y, thumb_rect.width + 7.0f * s, thumb_rect.height });
+
+                if (thumb_hovered && g_ctx.active_item_id == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                    dragging_bar = true;
+                    drag_offset = GetMousePosition().y - thumb_y;
+                    g_ctx.active_item_id = bar_id;
+                }
+                if (dragging_bar) {
+                    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        const float new_thumb_y = std::clamp(GetMousePosition().y - drag_offset, track_y, track_y + track_h - thumb_h);
+                        scroll_y = ((new_thumb_y - track_y) / std::max(1.0f, track_h - thumb_h)) * max_scroll;
+                    }
+                    else {
+                        dragging_bar = false;
+                    }
+                }
+                mark_item_interaction(thumb_hovered, dragging_bar);
+
+                const Rgba grab_col = dragging_bar
+                    ? g_style.color(ColorSlot::ScrollbarGrabActive)
+                    : (thumb_hovered ? g_style.color(ColorSlot::ScrollbarGrabHovered) : g_style.color(ColorSlot::ScrollbarGrab));
+                detail::draw_sdf_rect(thumb_rect, bar_w * 0.5f, apply_content_alpha(grab_col.to_color()));
+            }
+        }
+    };
+
+    struct GridOptions {
+        int columns = 0; // 0 = responsive auto-fit con min_column_width
+        float min_column_width = 260.0f;
+        float gap_x = 16.0f;
+        float gap_y = 16.0f;
+        float padding = 0.0f;
+        bool expand_x = true;
+        bool expand_y = false;
+        bool equal_row_height = true;
+    };
+
+    struct Grid : Component {
+        GridOptions options;
+        std::vector<Child> children;
+
+        template <typename... Children>
+            requires (std::is_base_of_v<Component, std::remove_cvref_t<Children>> && ...)
+        explicit Grid(GridOptions opts = {}, Children&&... kids)
+            : options(std::move(opts)) {
+            children.reserve(sizeof...(kids));
+            (children.push_back(make_child(std::forward<Children>(kids))), ...);
+        }
+
+        template <typename T>
+        void add(T&& kid) {
+            children.push_back(make_child(std::forward<T>(kid)));
+        }
+
+        void clear() { children.clear(); }
+
+        bool expands_x() const override { return options.expand_x; }
+        bool expands_y() const override { return options.expand_y; }
+
+        LayoutSize measure(float available_w, float /*available_h*/) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = options.padding * s;
+            const float gap_x = options.gap_x * s;
+            const float gap_y = options.gap_y * s;
+            const float inner_w = std::max(1.0f, available_w - pad * 2.0f);
+
+            const int cols = resolve_columns(inner_w, gap_x, s);
+            const float col_w = std::max(1.0f, (inner_w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+
+            float total_h = 0.0f;
+            float row_h = 0.0f;
+            int col = 0;
+            size_t rows = 0;
+
+            for (const auto& child : children) {
+                if (!child) continue;
+                const LayoutSize sz = child->measure(col_w, FLT_MAX);
+                row_h = std::max(row_h, sz.height);
+                if (++col == cols) {
+                    total_h += row_h;
+                    row_h = 0.0f;
+                    col = 0;
+                    ++rows;
+                }
+            }
+            if (col > 0) {
+                total_h += row_h;
+                ++rows;
+            }
+            if (rows > 1) total_h += gap_y * static_cast<float>(rows - 1);
+
+            return { options.expand_x ? available_w : (inner_w + pad * 2.0f), total_h + pad * 2.0f };
+        }
+
+        void render(Rectangle bounds) override {
+            const float s = g_ctx.dpi_scale;
+            const float pad = options.padding * s;
+            const float gap_x = options.gap_x * s;
+            const float gap_y = options.gap_y * s;
+            const float inner_x = bounds.x + pad;
+            const float inner_y = bounds.y + pad;
+            const float inner_w = std::max(1.0f, bounds.width - pad * 2.0f);
+
+            const int cols = resolve_columns(inner_w, gap_x, s);
+            const float col_w = std::max(1.0f, (inner_w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+
+            std::vector<Component*> items;
+            std::vector<LayoutSize> sizes;
+            items.reserve(children.size());
+            sizes.reserve(children.size());
+            for (const auto& child : children) {
+                if (!child) continue;
+                items.push_back(child.get());
+                sizes.push_back(child->measure(col_w, FLT_MAX));
+            }
+
+            float y = inner_y;
+            for (size_t i = 0; i < items.size(); i += static_cast<size_t>(cols)) {
+                const size_t end = std::min(items.size(), i + static_cast<size_t>(cols));
+                float row_h = 0.0f;
+                for (size_t j = i; j < end; ++j) row_h = std::max(row_h, sizes[j].height);
+
+                for (size_t j = i; j < end; ++j) {
+                    const float x = inner_x + static_cast<float>(j - i) * (col_w + gap_x);
+                    const float h = options.equal_row_height ? row_h : sizes[j].height;
+                    items[j]->render({ x, y, col_w, h });
+                }
+                y += row_h + gap_y;
+            }
+        }
+
+    private:
+        int resolve_columns(float inner_w, float gap_x, float s) const {
+            if (options.columns > 0) return options.columns;
+            const float min_w = std::max(40.0f * s, options.min_column_width * s);
+            return std::max(1, static_cast<int>(floorf((inner_w + gap_x) / (min_w + gap_x))));
+        }
+    };
+
+    struct TabView : Component {
+        std::unordered_map<std::string, Child> views;
+        Child fallback;
+        std::string active_name;
+        std::function<void(const std::string&)> on_fallback;
+
+        bool expands_x() const override { return true; }
+        bool expands_y() const override { return true; }
+
+        template <typename T>
+        void add(const std::string& name, T&& view) {
+            views[name] = make_child(std::forward<T>(view));
+        }
+
+        template <typename T>
+        void set_fallback(T&& view, std::function<void(const std::string&)> on_show = {}) {
+            fallback = make_child(std::forward<T>(view));
+            on_fallback = std::move(on_show);
+        }
+
+        void show(const std::string& name) {
+            active_name = name;
+            if (views.find(name) == views.end() && on_fallback) on_fallback(name);
+        }
+
+        Component* current() const {
+            //if (not active_name.empty())
+            if (auto it = views.find(active_name); it != views.end() && it->second)
+                return it->second.get();
+
+            return fallback.get();
+        }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            if (Component* c = current()) return c->measure(available_w, available_h);
+            return { 0.0f, 0.0f };
+        }
+
+        void render(Rectangle bounds) override {
+            if (Component* c = current()) c->render(bounds);
+        }
+    };
+
+    inline std::string format_price(double amount, const std::string& currency = "$") {
+        char raw[64];
+        std::snprintf(raw, sizeof(raw), "%.2f", std::fabs(amount));
+        std::string num(raw);
+        const size_t dot = num.find('.');
+        const std::string int_part = (dot == std::string::npos) ? num : num.substr(0, dot);
+        const std::string frac_part = (dot == std::string::npos) ? "" : num.substr(dot);
+
+        std::string grouped;
+        const size_t n = int_part.size();
+        for (size_t i = 0; i < n; ++i) {
+            if (i > 0 && ((n - i) % 3 == 0)) grouped.push_back(',');
+            grouped.push_back(int_part[i]);
+        }
+        return (amount < 0.0 ? "-" : "") + currency + grouped + frac_part;
+    }
 
     // ------------------------------------------------------------------
     // Notice modal overlay
