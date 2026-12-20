@@ -52,7 +52,7 @@ namespace qui {
             bool owns_font = false;
         };
 
-        inline bool init();
+        inline bool init(bool layered_window);
         inline void shutdown();
 
         inline float get_fb_scale();
@@ -71,6 +71,7 @@ namespace qui {
         inline void draw_icon_glyph(uint32_t codepoint, Vector2 pos, float pt_size, Color tint, float weight = 0.0f, float scale = 1.0f);
 
         inline void push_scissor(Rectangle rect);
+        inline std::optional<Rectangle> current_scissor();
         inline void pop_scissor();
         inline bool is_point_in_scissor(Vector2 p);
 
@@ -80,7 +81,7 @@ namespace qui {
             Color rim_color = BLANK);
         inline void draw_sdf_line(Vector2 a, Vector2 b, float thickness, Color color);
 
-        inline void begin_ui_frame();
+        inline void begin_ui_frame(Rectangle box, bool maximized, bool pop);
         inline void end_ui_frame();
         inline void begin_pop_pass();
         inline void end_pop_pass(Vector2 center, float alpha, float scale);
@@ -128,7 +129,7 @@ namespace qui {
         static Rgba from_float(float r, float g, float b, float a = 1.0f) {
             auto clamp_byte = [](float v) -> uint8_t {
                 return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
-            };
+                };
             return Rgba(clamp_byte(r), clamp_byte(g), clamp_byte(b), clamp_byte(a));
         }
 
@@ -198,7 +199,7 @@ namespace qui {
     struct Colors {
         Rgba bg = { 34, 56, 67 };
         Rgba primary = { 215, 122, 97 };
-        Rgba disabled_primary = { 216, 180, 160 };
+        Rgba primary_disabled = { 216, 180, 160 };
         Rgba text = { 239, 241, 243 };
         Rgba text_disabled = { 219, 211, 216 };
         Rgba error = { 176, 40, 40 };
@@ -331,10 +332,10 @@ namespace qui {
         float frame_border_size = 1.0f;
         float popup_border_size = 1.0f;
         float scrollbar_size = 3.0f;
-        Shadow window_shadow = { { 0, 0, 0, 255 }, 92.0f / 255.0f, 27.0f, { 0.0f, 6.0f } };
-        Shadow popup_shadow = { { 0, 0, 0, 255 }, 95.0f / 255.0f, 22.0f, { 0.0f, 6.0f } };
-        Shadow dropdown_shadow = { { 0, 0, 0, 255 }, 80.0f / 255.0f, 14.0f, { 0.0f, 4.0f } };
-        Shadow tab_shadow = { { 0, 0, 0, 255 }, 0.18f, 4.0f, { 0.0f, 1.0f } };
+        Shadow window_shadow = { { 0, 0, 0, 255 }, 92.0f / 255.0f, 27.0f,{ 0.0f, 6.0f } };
+        Shadow popup_shadow = { { 0, 0, 0, 255 }, 95.0f / 255.0f, 22.0f,{ 0.0f, 6.0f } };
+        Shadow dropdown_shadow = { { 0, 0, 0, 255 }, 80.0f / 255.0f, 14.0f,{ 0.0f, 4.0f } };
+        Shadow tab_shadow = { { 0, 0, 0, 255 }, 0.18f, 4.0f,{ 0.0f, 1.0f } };
         Rgba colors[static_cast<size_t>(ColorSlot::Count)] = {};
 
         Rgba& color(ColorSlot slot) { return colors[static_cast<size_t>(slot)]; }
@@ -393,13 +394,13 @@ namespace qui {
         s.scrollbar_size = 3.0f * dpi_scale;
 
         const float si = std::max(0.0f, colors.shadow_intensity);
-        s.window_shadow = { colors.shadow, (92.0f / 255.0f) * si, 27.0f, { 0.0f, 6.0f } };
-        s.popup_shadow = { colors.shadow, (95.0f / 255.0f) * si, 22.0f, { 0.0f, 6.0f } };
+        s.window_shadow = { colors.shadow, (92.0f / 255.0f) * si, 27.0f,{ 0.0f, 6.0f } };
+        s.popup_shadow = { colors.shadow, (95.0f / 255.0f) * si, 22.0f,{ 0.0f, 6.0f } };
         s.card_rounding = 14.0f * dpi_scale;
         s.card_padding = 18.0f * dpi_scale;
         s.card_shadow = { colors.shadow, 0.28f * si, 10.0f,{ 0.0f, 3.0f } };
-        s.dropdown_shadow = { colors.shadow, (80.0f / 255.0f) * si, 14.0f, { 0.0f, 4.0f } };
-        s.tab_shadow = { colors.shadow, 0.18f * si, 4.0f, { 0.0f, 1.0f } };
+        s.dropdown_shadow = { colors.shadow, (80.0f / 255.0f) * si, 14.0f,{ 0.0f, 4.0f } };
+        s.tab_shadow = { colors.shadow, 0.18f * si, 4.0f,{ 0.0f, 1.0f } };
 
         const Rgba black(0, 0, 0, 255);
         const Rgba white(255, 255, 255, 255);
@@ -413,19 +414,19 @@ namespace qui {
         s.color(ColorSlot::Button) = colors.primary;
         s.color(ColorSlot::ButtonHovered) = Rgba::lerp(colors.primary, white, 0.12f);
         s.color(ColorSlot::ButtonActive) = Rgba::lerp(colors.primary, black, 0.15f);
-        s.color(ColorSlot::ButtonDisabled) = colors.disabled_primary;
+        s.color(ColorSlot::ButtonDisabled) = colors.primary_disabled;
         s.color(ColorSlot::CheckMark) = colors.text;
         s.color(ColorSlot::Text) = colors.text;
         s.color(ColorSlot::TextDisabled) = colors.text_disabled;
         s.color(ColorSlot::Primary) = colors.primary;
-        s.color(ColorSlot::DisabledPrimary) = colors.disabled_primary;
-        s.color(ColorSlot::ScrollbarGrab) = colors.primary.with_alpha(0.45f);
-        s.color(ColorSlot::ScrollbarGrabHovered) = colors.primary.with_alpha(0.80f);
-        s.color(ColorSlot::ScrollbarGrabActive) = colors.primary;
+        s.color(ColorSlot::DisabledPrimary) = colors.primary_disabled;
+        s.color(ColorSlot::ScrollbarGrab) = colors.text_disabled;
+        s.color(ColorSlot::ScrollbarGrabHovered) = colors.text.with_alpha(0.80f);
+        s.color(ColorSlot::ScrollbarGrabActive) = colors.text;
         s.color(ColorSlot::TabBgInactive) = colors.bg.with_alpha(0.0f);
         s.color(ColorSlot::TabBgHover) = Rgba::lerp(colors.bg, colors.text, 0.10f).with_alpha(0.65f);
         s.color(ColorSlot::TabBgActive) = Rgba::lerp(colors.bg, colors.text, 0.16f);
-        s.color(ColorSlot::TabTextInactive) = colors.text_disabled.with_alpha(0.80f);
+        s.color(ColorSlot::TabTextInactive) = colors.text.with_alpha(0.70f);
         s.color(ColorSlot::TabTextActive) = colors.text;
         s.color(ColorSlot::Error) = colors.error;
         s.color(ColorSlot::ErrorHovered) = Rgba::lerp(colors.error, white, 0.10f);
@@ -453,7 +454,7 @@ namespace qui {
             switch (effective) {
             case TextSize::SuperRegular:
                 return bold ? (super_regular_bold ? super_regular_bold : (title ? title : regular))
-                            : (super_regular ? super_regular : regular);
+                    : (super_regular ? super_regular : regular);
             case TextSize::Title:
                 return title ? title : regular;
             case TextSize::SuperTitle:
@@ -462,7 +463,7 @@ namespace qui {
             case TextSize::Default:
             default:
                 return bold ? (regular_bold ? regular_bold : (title ? title : regular))
-                            : regular;
+                    : regular;
             }
         }
     };
@@ -482,6 +483,7 @@ namespace qui {
 
         widget_id_t focused_input_id = 0;
         widget_id_t active_item_id = 0;
+        widget_id_t active_right_item_id = 0;
         std::vector<widget_id_t> input_order;
         int requested_cursor = MOUSE_CURSOR_DEFAULT;
 
@@ -539,20 +541,22 @@ namespace qui {
         if (active) g_ctx.any_item_active = true;
     }
 
-    inline bool item_behavior(widget_id_t id, bool hit_test, bool* out_hovered, bool* out_held) {
+    inline bool item_behavior(widget_id_t id, bool hit_test, bool* out_hovered, bool* out_held,
+        MouseButton button = MOUSE_BUTTON_LEFT) {
+        widget_id_t& active_slot = (button == MOUSE_BUTTON_RIGHT) ? g_ctx.active_right_item_id : g_ctx.active_item_id;
         const bool can_interact = !is_input_blocked() && !g_ctx.dragging_window;
-        const bool allow_hover = (g_ctx.active_item_id == 0 && (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
-            || (g_ctx.active_item_id == id);
+        const bool allow_hover = (active_slot == 0 && (!IsMouseButtonDown(button) || IsMouseButtonPressed(button)))
+            || (active_slot == id);
         const bool hovered = can_interact && hit_test && allow_hover;
 
-        if (hovered && g_ctx.active_item_id == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            g_ctx.active_item_id = id;
+        if (hovered && active_slot == 0 && IsMouseButtonPressed(button)) {
+            active_slot = id;
         }
 
-        const bool held = can_interact && (g_ctx.active_item_id == id) && hovered && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-        const bool clicked = can_interact && (g_ctx.active_item_id == id) && hovered && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+        const bool held = can_interact && (active_slot == id) && hovered && IsMouseButtonDown(button);
+        const bool clicked = can_interact && (active_slot == id) && hovered && IsMouseButtonReleased(button);
 
-        mark_item_interaction(hovered, g_ctx.active_item_id == id);
+        mark_item_interaction(hovered, active_slot == id);
 
         if (out_hovered) *out_hovered = hovered;
         if (out_held) *out_held = held;
@@ -575,6 +579,9 @@ namespace qui {
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             g_ctx.active_item_id = 0;
         }
+        if (!IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+            g_ctx.active_right_item_id = 0;
+        }
         detail::clear_transient_input();
         detail::apply_mouse_cursor(g_ctx.requested_cursor);
     }
@@ -592,18 +599,19 @@ namespace qui {
             }
             if (idx < 0) {
                 g_ctx.focused_input_id = g_ctx.input_order.front();
-            } else {
+            }
+            else {
                 const int n = static_cast<int>(g_ctx.input_order.size());
                 g_ctx.focused_input_id = g_ctx.input_order[static_cast<size_t>((idx + (shift ? n - 1 : 1)) % n)];
             }
         }
     }
 
-    inline void handle_window_drag(Rectangle window_bounds, bool maximized) {
-        if (maximized) return;
+    inline void handle_window_drag(Rectangle drag_bounds, bool maximized) {
+        if (maximized || drag_bounds.width <= 0.0f || drag_bounds.height <= 0.0f) return;
 
         if (!is_input_blocked() && !g_ctx.any_item_hovered && !g_ctx.any_item_active &&
-            CheckCollisionPointRec(GetMousePosition(), window_bounds) &&
+            CheckCollisionPointRec(GetMousePosition(), drag_bounds) &&
             IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             g_ctx.dragging_window = true;
@@ -617,7 +625,8 @@ namespace qui {
                 const int target_x = static_cast<int>(roundf(g_ctx.drag_start_win_pos.x + (cur_screen.x - g_ctx.drag_start_mouse_screen.x)));
                 const int target_y = static_cast<int>(roundf(g_ctx.drag_start_win_pos.y + (cur_screen.y - g_ctx.drag_start_mouse_screen.y)));
                 detail::set_app_window_pos(target_x, target_y);
-            } else {
+            }
+            else {
                 g_ctx.dragging_window = false;
             }
         }
@@ -648,7 +657,8 @@ namespace qui {
             if (!current_line.empty() && detail::measure_ui_text(font, candidate.c_str(), font_size).x > max_w) {
                 lines.push_back(current_line);
                 current_line = std::move(word);
-            } else {
+            }
+            else {
                 current_line = std::move(candidate);
             }
         }
@@ -718,7 +728,8 @@ namespace qui {
                     skip_frames = 1;
                     phase = Phase::PoppingIn;
                 }
-            } else if (phase == Phase::PoppingIn) {
+            }
+            else if (phase == Phase::PoppingIn) {
                 progress = std::min(1.0f, progress + safe_dt / std::max(0.01f, in_duration));
                 const float inv = 1.0f - progress;
                 t = 1.0f - inv * inv * inv;
@@ -805,7 +816,8 @@ namespace qui {
         static_assert(std::is_base_of_v<Component, BaseT>, "Child must derive from qui::Component");
         if constexpr (std::is_lvalue_reference_v<T>) {
             return Child(&item);
-        } else {
+        }
+        else {
             return Child(std::make_unique<BaseT>(std::forward<T>(item)));
         }
     }
@@ -858,8 +870,8 @@ namespace qui {
 
         template <typename First, typename... Rest>
             requires std::is_base_of_v<Component, std::remove_cvref_t<First>> &&
-                     (std::is_base_of_v<Component, std::remove_cvref_t<Rest>> && ...)
-        explicit VerticalList(First&& first, Rest&&... rest) {
+        (std::is_base_of_v<Component, std::remove_cvref_t<Rest>> && ...)
+            explicit VerticalList(First&& first, Rest&&... rest) {
             add_all(std::forward<First>(first), std::forward<Rest>(rest)...);
         }
 
@@ -962,8 +974,8 @@ namespace qui {
 
         template <typename First, typename... Rest>
             requires std::is_base_of_v<Component, std::remove_cvref_t<First>> &&
-                     (std::is_base_of_v<Component, std::remove_cvref_t<Rest>> && ...)
-        explicit HorizontalList(First&& first, Rest&&... rest) {
+        (std::is_base_of_v<Component, std::remove_cvref_t<Rest>> && ...)
+            explicit HorizontalList(First&& first, Rest&&... rest) {
             add_all(std::forward<First>(first), std::forward<Rest>(rest)...);
         }
 
@@ -1145,6 +1157,32 @@ namespace qui {
         }
     };
 
+    struct FpsText : Text {
+        std::string prefix;
+        std::string suffix;
+
+        explicit FpsText(TextOptions opts = {}, std::string prefix = "", std::string suffix = " FPS")
+            : Text(prefix + "0" + suffix, std::move(opts)),
+            prefix(std::move(prefix)),
+            suffix(std::move(suffix)) {
+        }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            update_text();
+            return Text::measure(available_w, available_h);
+        }
+
+        void render(Rectangle bounds) override {
+            update_text();
+            Text::render(bounds);
+        }
+
+    private:
+        void update_text() {
+            content = prefix + std::to_string(GetFPS()) + suffix;
+        }
+    };
+
     struct IconOptions {
         Profile profile = Profile::Text;
         TextSize size = TextSize::Default;
@@ -1306,7 +1344,7 @@ namespace qui {
         bool has_default_profile() const {
             return std::visit([](const auto& item) {
                 return item.options.profile == Profile::Text;
-            }, value);
+                }, value);
         }
 
         LayoutSize measure(float available_w = FLT_MAX, float available_h = FLT_MAX,
@@ -1315,10 +1353,11 @@ namespace qui {
                 using ItemT = std::decay_t<decltype(item)>;
                 if constexpr (std::is_same_v<ItemT, Icon>) {
                     return item.measure_styled(default_size, scale);
-                } else {
+                }
+                else {
                     return item.measure_styled(available_w, available_h, default_size, default_bold, scale);
                 }
-            }, value);
+                }, value);
         }
 
         void render(Rectangle bounds, const Rgba* color_override = nullptr,
@@ -1328,10 +1367,11 @@ namespace qui {
                 using ItemT = std::decay_t<decltype(item)>;
                 if constexpr (std::is_same_v<ItemT, Icon>) {
                     item.render_styled(bounds, color_override, alpha_mul, default_size, scale);
-                } else {
+                }
+                else {
                     item.render_styled(bounds, color_override, alpha_mul, default_size, default_bold, scale);
                 }
-            }, value);
+                }, value);
         }
     };
 
@@ -1386,7 +1426,7 @@ namespace qui {
 
         explicit CheckBox(Label label = "", bool initial_checked = false, callback_t on_change = {})
             : label(std::move(label)), checked(initial_checked), on_change(std::move(on_change)),
-              check_anim(initial_checked ? 1.0f : 0.0f) {
+            check_anim(initial_checked ? 1.0f : 0.0f) {
         }
 
         LayoutSize measure(float /*available_w*/, float /*available_h*/) override {
@@ -1442,7 +1482,8 @@ namespace qui {
                     const float seg_t = check_anim / 0.333f;
                     const Vector2 mid = { lerp_f(p1.x, p2.x, seg_t), lerp_f(p1.y, p2.y, seg_t) };
                     detail::draw_sdf_line(p1, mid, stroke_w, check_col);
-                } else {
+                }
+                else {
                     const float seg_t = (check_anim - 0.333f) / 0.667f;
                     const Vector2 mid = { lerp_f(p2.x, p3.x, seg_t), lerp_f(p2.y, p3.y, seg_t) };
                     detail::draw_sdf_line(p1, p2, stroke_w, check_col);
@@ -1521,11 +1562,13 @@ namespace qui {
             Rgba col;
             if (options.disabled) {
                 col = g_style.color(ColorSlot::ButtonDisabled);
-            } else if (options.profile == Profile::Error) {
+            }
+            else if (options.profile == Profile::Error) {
                 col = active
                     ? g_style.color(ColorSlot::ErrorActive)
                     : Rgba::lerp(g_style.color(ColorSlot::Error), g_style.color(ColorSlot::ErrorHovered), hover_anim);
-            } else {
+            }
+            else {
                 col = active
                     ? g_style.color(ColorSlot::ButtonActive)
                     : Rgba::lerp(g_style.color(ColorSlot::Button), g_style.color(ColorSlot::ButtonHovered), hover_anim);
@@ -1621,7 +1664,8 @@ namespace qui {
                     g_ctx.active_item_id = id;
                     blink_timer = 0.0f;
                     dragging = true;
-                } else if (g_ctx.focused_input_id == id) {
+                }
+                else if (g_ctx.focused_input_id == id) {
                     g_ctx.focused_input_id = 0;
                 }
             }
@@ -1641,25 +1685,25 @@ namespace qui {
                 int p = pos - 1;
                 while (p > 0 && ((static_cast<uint8_t>(content[static_cast<size_t>(p)]) & 0xC0) == 0x80)) --p;
                 return p;
-            };
+                };
             auto next_char_pos = [&](int pos) -> int {
                 if (pos >= len) return len;
                 int p = pos + 1;
                 while (p < len && ((static_cast<uint8_t>(content[static_cast<size_t>(p)]) & 0xC0) == 0x80)) ++p;
                 return p;
-            };
+                };
             auto is_space_at = [&](int pos) -> bool {
                 if (pos < 0 || pos >= len) return false;
                 const unsigned char ch = static_cast<unsigned char>(content[static_cast<size_t>(pos)]);
                 return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
-            };
+                };
             auto is_word_char_at = [&](int pos) -> bool {
                 if (pos < 0 || pos >= len) return false;
                 const unsigned char ch = static_cast<unsigned char>(content[static_cast<size_t>(pos)]);
                 if (ch >= 0x80) return true;
                 return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                     (ch >= '0' && ch <= '9') || ch == '_';
-            };
+                };
             auto prev_word_pos = [&](int pos) -> int {
                 int p = pos;
                 while (p > 0 && is_space_at(prev_char_pos(p))) p = prev_char_pos(p);
@@ -1667,7 +1711,8 @@ namespace qui {
                 const int q = prev_char_pos(p);
                 if (is_word_char_at(q)) {
                     while (p > 0 && is_word_char_at(prev_char_pos(p))) p = prev_char_pos(p);
-                } else {
+                }
+                else {
                     while (p > 0) {
                         const int prev = prev_char_pos(p);
                         if (is_space_at(prev) || is_word_char_at(prev)) break;
@@ -1675,18 +1720,19 @@ namespace qui {
                     }
                 }
                 return p;
-            };
+                };
             auto next_word_pos = [&](int pos) -> int {
                 int p = pos;
                 while (p < len && is_space_at(p)) p = next_char_pos(p);
                 if (p >= len) return len;
                 if (is_word_char_at(p)) {
                     while (p < len && is_word_char_at(p)) p = next_char_pos(p);
-                } else {
+                }
+                else {
                     while (p < len && !is_space_at(p) && !is_word_char_at(p)) p = next_char_pos(p);
                 }
                 return p;
-            };
+                };
 
             std::string display_str;
             std::vector<int> byte_to_disp(static_cast<size_t>(len) + 1, 0);
@@ -1705,11 +1751,12 @@ namespace qui {
                         p = nxt;
                     }
                     byte_to_disp[static_cast<size_t>(len)] = static_cast<int>(display_str.size());
-                } else {
+                }
+                else {
                     display_str = content;
                     for (int k = 0; k <= len; ++k) byte_to_disp[static_cast<size_t>(k)] = k;
                 }
-            };
+                };
             rebuild_display();
 
             auto measure_display_prefix = [&](int byte_idx) -> float {
@@ -1717,7 +1764,7 @@ namespace qui {
                 const int disp_idx = byte_to_disp[static_cast<size_t>(std::clamp(byte_idx, 0, len))];
                 const std::string sub = display_str.substr(0, static_cast<size_t>(disp_idx));
                 return detail::measure_ui_text(*f, sub.c_str(), font_size).x;
-            };
+                };
 
             auto byte_from_local_x = [&](float target_x) -> int {
                 int best_byte = 0;
@@ -1734,7 +1781,7 @@ namespace qui {
                     p = next_char_pos(p);
                 }
                 return best_byte;
-            };
+                };
 
             const float pad_x = g_style.frame_padding.x;
             const float text_area_w = std::max(10.0f, bounds.width - pad_x * 2.0f);
@@ -1762,7 +1809,7 @@ namespace qui {
                     cursor = sel_anchor = a;
                     text_changed = true;
                     return true;
-                };
+                    };
 
                 auto insert_bytes = [&](const char* str, int add_len) {
                     delete_selection();
@@ -1778,7 +1825,7 @@ namespace qui {
                     sel_anchor = cursor;
                     blink_timer = 0.0f;
                     text_changed = true;
-                };
+                    };
 
                 const bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
                 const bool alt = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
@@ -1864,7 +1911,8 @@ namespace qui {
                 if (!go_home && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) {
                     if (cursor != sel_anchor && !shift && !word_mod) {
                         cursor = std::min(cursor, sel_anchor);
-                    } else {
+                    }
+                    else {
                         cursor = word_mod ? prev_word_pos(cursor) : prev_char_pos(cursor);
                     }
                     if (!shift) sel_anchor = cursor;
@@ -1873,7 +1921,8 @@ namespace qui {
                 if (!go_end && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) {
                     if (cursor != sel_anchor && !shift && !word_mod) {
                         cursor = std::max(cursor, sel_anchor);
-                    } else {
+                    }
+                    else {
                         cursor = word_mod ? next_word_pos(cursor) : next_char_pos(cursor);
                     }
                     if (!shift) sel_anchor = cursor;
@@ -1931,7 +1980,8 @@ namespace qui {
                 if (len == 0 && !options.hint.empty()) {
                     detail::draw_ui_text(*f, options.hint.c_str(), { bounds.x + pad_x, text_y }, font_size,
                         apply_content_alpha(g_style.color(ColorSlot::TextDisabled).to_color()));
-                } else if (!display_str.empty()) {
+                }
+                else if (!display_str.empty()) {
                     detail::draw_ui_text(*f, display_str.c_str(), { bounds.x + pad_x - scroll_x, text_y },
                         font_size, apply_content_alpha(g_style.color(ColorSlot::Text).to_color()));
                 }
@@ -2077,29 +2127,28 @@ namespace qui {
         bool expand_x = false;
         bool expand_y = false;
         bool hover_effect = true;
+        float hover_scale = 0.02f; // 0 = disabilitato, < 0 = shrink
+        int hover_cursor = MOUSE_CURSOR_DEFAULT;
         std::optional<Profile> accent_profile;
         std::optional<Shadow> shadow;
         callback_t on_click;
+        callback_t on_right_click;
     };
 
-    inline void draw_card_surface(Rectangle bounds, float hover_anim, bool active,
-        float rounding = -1.0f, const std::optional<Profile>& accent_profile = std::nullopt,
+    inline void draw_card_surface(Rectangle bounds, float scale, Rgba bg, Rgba border,
+        float rounding = -1.0f,
         const std::optional<Shadow>& shadow_override = std::nullopt) {
         const float s = g_ctx.dpi_scale;
         const float r = (rounding >= 0.0f) ? (rounding * s) : g_style.card_rounding;
-
-        const Rgba bg = Rgba::lerp(
-            g_style.color(ColorSlot::CardBg),
-            g_style.color(ColorSlot::CardBgHovered),
-            hover_anim
-        );
-        const Rgba accent = accent_profile ? g_style.color(profile_to_color_slot(*accent_profile)) : g_style.color(ColorSlot::Primary);
-        const Rgba border_hover = accent_profile ? accent.with_alpha(0.60f) : Rgba::lerp(g_style.color(ColorSlot::Border), accent, 0.55f);
-        const Rgba border = Rgba::lerp(g_style.color(ColorSlot::Border).with_alpha(0.65f), border_hover, hover_anim);
-
         const Shadow& sh = shadow_override ? *shadow_override : g_style.card_shadow;
-        const float shift_y = -2.0f * s * hover_anim + (active ? 1.5f * s : 0.0f);
-        const Rectangle box = { bounds.x, bounds.y + shift_y, bounds.width, bounds.height };
+
+        const Vector2 center = { bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f };
+        const Rectangle box = {
+            center.x - bounds.width * 0.5f * scale,
+            center.y - bounds.height * 0.5f * scale,
+            bounds.width * scale,
+            bounds.height * scale
+        };
 
         detail::draw_sdf_rect(
             box,
@@ -2107,42 +2156,68 @@ namespace qui {
             apply_content_alpha(bg.to_color()),
             g_style.frame_border_size,
             apply_content_alpha(border.to_color()),
-            sh.spread * s * (1.0f + 0.25f * hover_anim),
-            { sh.offset.x * s, (sh.offset.y + 2.0f * hover_anim) * s },
-            apply_content_alpha(sh.effective_color(1.0f + 0.20f * hover_anim).to_color()),
+            sh.spread * s,
+            { sh.offset.x * s, sh.offset.y * s },
+            apply_content_alpha(sh.effective_color().to_color()),
             apply_content_alpha(Color{ 255, 255, 255, 18 })
         );
-
-        if (accent_profile) {
-            const float bar_w = 3.5f * s;
-            const float inset_y = std::min(r, box.height * 0.35f);
-            const float bar_h = std::max(0.0f, box.height - inset_y * 2.0f);
-            if (bar_h > 1.0f) {
-                detail::draw_sdf_rect(
-                    { box.x + 1.0f * s, box.y + inset_y, bar_w, bar_h },
-                    bar_w * 0.5f,
-                    apply_content_alpha(accent.with_alpha(0.75f + 0.25f * hover_anim).to_color())
-                );
-            }
-        }
     }
 
     struct Card : Component {
         Child content;
         CardOptions options;
-        callback_t on_click;
+        callback_t on_click_cb;
+        callback_t on_right_click_cb;
+
         float hover_anim = 0.0f;
+        float hover_scale = 0.02f;
+        int hover_cursor = MOUSE_CURSOR_DEFAULT;
+        bool is_hovered = false;
+
+        float draw_scale = 1.0f;
+        Rgba draw_bg = {};
+        Rgba draw_border = {};
+        Rgba draw_accent = {};
+
+        explicit Card(CardOptions opts = {})
+            : options(std::move(opts)) {
+            init_options();
+        }
 
         template <typename T>
             requires std::is_base_of_v<Component, std::remove_cvref_t<T>>
         explicit Card(T&& child, CardOptions opts = {})
             : content(make_child(std::forward<T>(child))), options(std::move(opts)) {
-            on_click = std::move(options.on_click);
-            options.on_click = {};
+            init_options();
         }
 
         bool expands_x() const override { return options.expand_x; }
         bool expands_y() const override { return options.expand_y; }
+
+        virtual void on_click() {
+            if (on_click_cb) on_click_cb();
+        }
+
+        virtual void on_right_click() {
+            if (on_right_click_cb) on_right_click_cb();
+        }
+
+        // Chiamato ogni frame per gestire sia fade-in che fade-out tramite hover_anim in [0, 1]
+        virtual void on_hover() {
+            draw_scale = 1.0f + hover_scale * hover_anim;
+            draw_bg = Rgba::lerp(draw_bg, g_style.color(ColorSlot::CardBgHovered), hover_anim);
+            if (is_hovered && hover_cursor != MOUSE_CURSOR_DEFAULT) {
+                g_ctx.requested_cursor = hover_cursor;
+            }
+        }
+
+        virtual LayoutSize measure_content(float available_w, float available_h) {
+            return content ? content->measure(available_w, available_h) : LayoutSize{};
+        }
+
+        virtual void render_content(Rectangle inner) {
+            if (content) content->render(inner);
+        }
 
         LayoutSize measure(float available_w, float available_h) override {
             const float s = g_ctx.dpi_scale;
@@ -2150,7 +2225,7 @@ namespace qui {
             const float accent_pad = options.accent_profile ? (4.0f * s) : 0.0f;
             const float inner_w = std::max(0.0f, available_w - pad * 2.0f - accent_pad);
             const float inner_h = std::max(0.0f, available_h - pad * 2.0f);
-            const LayoutSize sz = content ? content->measure(inner_w, inner_h) : LayoutSize{};
+            const LayoutSize sz = measure_content(inner_w, inner_h);
             return { sz.width + pad * 2.0f + accent_pad, sz.height + pad * 2.0f };
         }
 
@@ -2158,37 +2233,62 @@ namespace qui {
             const float s = g_ctx.dpi_scale;
             const float pad = (options.padding >= 0.0f) ? (options.padding * s) : g_style.card_padding;
             const float accent_pad = options.accent_profile ? (4.0f * s) : 0.0f;
-
-            bool hovered = false;
-            bool active = false;
-            bool clicked = false;
-            if (on_click) {
-                clicked = item_behavior(id, is_rect_hovered(bounds), &hovered, &active);
-                if (hovered) g_ctx.requested_cursor = MOUSE_CURSOR_POINTING_HAND;
-            }
-            else if (options.hover_effect) {
-                hovered = is_rect_hovered(bounds);
-            }
+            const bool in_card = is_rect_hovered(bounds);
 
             const float dt = std::min(GetFrameTime(), 0.05f);
-            const float target = (options.hover_effect && hovered) ? 1.0f : 0.0f;
+            const float target = (options.hover_effect && in_card) ? 1.0f : 0.0f;
             hover_anim += (target - hover_anim) * std::clamp(dt * 12.0f, 0.0f, 1.0f);
             if (hover_anim < 0.001f) hover_anim = 0.0f;
             if (hover_anim > 0.999f) hover_anim = 1.0f;
 
-            draw_card_surface(bounds, hover_anim, active, options.rounding, options.accent_profile, options.shadow);
+            is_hovered = in_card;
+            draw_scale = 1.0f;
+            draw_bg = g_style.color(ColorSlot::CardBg);
+            draw_border = g_style.color(ColorSlot::Border).with_alpha(0.65f);
+            draw_accent = options.accent_profile
+                ? g_style.color(profile_to_color_slot(*options.accent_profile))
+                : g_style.color(ColorSlot::Primary);
 
-            if (content) {
-                const float shift_y = -2.0f * s * hover_anim + (active ? 1.5f * s : 0.0f);
-                content->render({
-                    bounds.x + pad + accent_pad,
-                    bounds.y + pad + shift_y,
-                    std::max(0.0f, bounds.width - pad * 2.0f - accent_pad),
-                    std::max(0.0f, bounds.height - pad * 2.0f)
-                    });
-            }
+            on_hover();
 
-            if (clicked && on_click) on_click();
+            draw_card_surface(bounds, draw_scale, draw_bg, draw_border, options.rounding, options.shadow);
+
+            const bool prev_hovered = g_ctx.any_item_hovered;
+            const widget_id_t prev_active_l = g_ctx.active_item_id;
+            const widget_id_t prev_active_r = g_ctx.active_right_item_id;
+
+            render_content({
+                bounds.x + pad + accent_pad,
+                bounds.y + pad,
+                std::max(0.0f, bounds.width - pad * 2.0f - accent_pad),
+                std::max(0.0f, bounds.height - pad * 2.0f)
+                });
+
+            const bool child_hovered = !prev_hovered && g_ctx.any_item_hovered;
+            const bool child_claimed_l = (g_ctx.active_item_id != prev_active_l) ||
+                (g_ctx.active_item_id != 0 && g_ctx.active_item_id != id);
+            const bool child_claimed_r = (g_ctx.active_right_item_id != prev_active_r) ||
+                (g_ctx.active_right_item_id != 0 && g_ctx.active_right_item_id != id);
+
+            bool l_hov = false, l_held = false;
+            const bool l_clicked = item_behavior(id, in_card && !child_hovered && !child_claimed_l, &l_hov, &l_held, MOUSE_BUTTON_LEFT);
+            bool r_hov = false, r_held = false;
+            const bool r_clicked = item_behavior(id, in_card && !child_hovered && !child_claimed_r, &r_hov, &r_held, MOUSE_BUTTON_RIGHT);
+
+            if (l_clicked) on_click();
+            if (r_clicked) on_right_click();
+        }
+
+    private:
+        void init_options() {
+            on_click_cb = std::move(options.on_click);
+            on_right_click_cb = std::move(options.on_right_click);
+            options.on_click = {};
+            options.on_right_click = {};
+            hover_scale = options.hover_scale;
+            hover_cursor = (options.hover_cursor == MOUSE_CURSOR_DEFAULT && on_click_cb)
+                ? MOUSE_CURSOR_POINTING_HAND
+                : options.hover_cursor;
         }
     };
 
@@ -2298,6 +2398,10 @@ namespace qui {
         bool expand_x = true;
         bool expand_y = false;
         bool equal_row_height = true;
+        // For stable content only. Offscreen rows do not receive render/input calls.
+        // Call invalidate_layout() after edits that change item sizes or order.
+        bool virtualize_rows = false;
+        float overscan = 32.0f; // logical units for shadows and hover effects
     };
 
     struct Grid : Component {
@@ -2315,90 +2419,242 @@ namespace qui {
         template <typename T>
         void add(T&& kid) {
             children.push_back(make_child(std::forward<T>(kid)));
+            invalidate_layout();
         }
 
-        void clear() { children.clear(); }
+        void clear() {
+            children.clear();
+            invalidate_layout();
+        }
+
+        void invalidate_layout() { valid_ = false; }
 
         bool expands_x() const override { return options.expand_x; }
         bool expands_y() const override { return options.expand_y; }
 
         LayoutSize measure(float available_w, float /*available_h*/) override {
-            const float s = g_ctx.dpi_scale;
-            const float pad = options.padding * s;
-            const float gap_x = options.gap_x * s;
-            const float gap_y = options.gap_y * s;
-            const float inner_w = std::max(1.0f, available_w - pad * 2.0f);
-
-            const int cols = resolve_columns(inner_w, gap_x, s);
-            const float col_w = std::max(1.0f, (inner_w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols));
-
-            float total_h = 0.0f;
-            float row_h = 0.0f;
-            int col = 0;
-            size_t rows = 0;
-
-            for (const auto& child : children) {
-                if (!child) continue;
-                const LayoutSize sz = child->measure(col_w, FLT_MAX);
-                row_h = std::max(row_h, sz.height);
-                if (++col == cols) {
-                    total_h += row_h;
-                    row_h = 0.0f;
-                    col = 0;
-                    ++rows;
-                }
-            }
-            if (col > 0) {
-                total_h += row_h;
-                ++rows;
-            }
-            if (rows > 1) total_h += gap_y * static_cast<float>(rows - 1);
-
-            return { options.expand_x ? available_w : (inner_w + pad * 2.0f), total_h + pad * 2.0f };
+            layout(available_w);
+            return { options.expand_x ? available_w : inner_w_ + 2.0f * pad_, height_ };
         }
 
         void render(Rectangle bounds) override {
-            const float s = g_ctx.dpi_scale;
-            const float pad = options.padding * s;
-            const float gap_x = options.gap_x * s;
-            const float gap_y = options.gap_y * s;
-            const float inner_x = bounds.x + pad;
-            const float inner_y = bounds.y + pad;
-            const float inner_w = std::max(1.0f, bounds.width - pad * 2.0f);
-
-            const int cols = resolve_columns(inner_w, gap_x, s);
-            const float col_w = std::max(1.0f, (inner_w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols));
-
-            std::vector<Component*> items;
-            std::vector<LayoutSize> sizes;
-            items.reserve(children.size());
-            sizes.reserve(children.size());
-            for (const auto& child : children) {
-                if (!child) continue;
-                items.push_back(child.get());
-                sizes.push_back(child->measure(col_w, FLT_MAX));
+            layout(bounds.width);
+            const float top = bounds.y + pad_;
+            auto first = rows_.begin();
+            float limit = FLT_MAX;
+            if (options.virtualize_rows && options.gap_y >= 0.0f) {
+                if (const auto clip = detail::current_scissor()) {
+                    if (clip->height <= 0.0f || clip->width <= 0.0f) return;
+                    const float margin = std::max(0.0f, options.overscan) * scale_;
+                    const float start = clip->y - top - margin;
+                    limit = clip->y + clip->height - top + margin;
+                    first = std::lower_bound(first, rows_.end(), start,
+                        [](const Row& row, float y) { return row.y + row.height < y; });
+                }
             }
 
-            float y = inner_y;
-            for (size_t i = 0; i < items.size(); i += static_cast<size_t>(cols)) {
-                const size_t end = std::min(items.size(), i + static_cast<size_t>(cols));
-                float row_h = 0.0f;
-                for (size_t j = i; j < end; ++j) row_h = std::max(row_h, sizes[j].height);
-
-                for (size_t j = i; j < end; ++j) {
-                    const float x = inner_x + static_cast<float>(j - i) * (col_w + gap_x);
-                    const float h = options.equal_row_height ? row_h : sizes[j].height;
-                    items[j]->render({ x, y, col_w, h });
+            for (auto it = first; it != rows_.end() && it->y <= limit; ++it) {
+                const Row& row = *it;
+                for (size_t j = row.begin; j < row.end; ++j) {
+                    const auto& cell = cells_[j];
+                    const float x = bounds.x + pad_ + float(j - row.begin) * (col_w_ + gap_x_);
+                    const float h = options.equal_row_height ? row.height : cell.height;
+                    auto& child = children[cell.index];
+                    if (child) child->render({ x, top + row.y, col_w_, h });
                 }
-                y += row_h + gap_y;
             }
         }
 
     private:
+        struct Cell { size_t index; float height; };
+        struct Row { size_t begin, end; float y, height; };
+        std::vector<Cell> cells_;
+        std::vector<Row> rows_;
+        bool valid_ = false;
+        size_t count_ = 0;
+        int cols_ = 0;
+        float inner_w_ = 0, col_w_ = 0, height_ = 0, scale_ = 0, pad_ = 0, gap_x_ = 0, gap_y_ = 0;
+
+        void layout(float width) {
+            const float s = g_ctx.dpi_scale;
+            const float pad = options.padding * s;
+            const float gx = options.gap_x * s;
+            const float gy = options.gap_y * s;
+            const float inner = std::max(1.0f, width - 2.0f * pad);
+            const int cols = resolve_columns(inner, gx, s);
+            if (options.virtualize_rows && valid_ && count_ == children.size() &&
+                scale_ == s && inner_w_ == inner && pad_ == pad &&
+                gap_x_ == gx && gap_y_ == gy && cols_ == cols) return;
+
+            valid_ = false;
+            count_ = children.size();
+            scale_ = s;
+            inner_w_ = inner;
+            pad_ = pad;
+            gap_x_ = gx;
+            gap_y_ = gy;
+            cols_ = cols;
+            col_w_ = std::max(1.0f, (inner - gx * float(cols - 1)) / float(cols));
+            cells_.clear();
+            rows_.clear();
+            cells_.reserve(count_);
+            float y = 0.0f;
+            for (size_t i = 0; i < count_; ++i) {
+                if (!children[i]) continue;
+                if (cells_.size() % size_t(cols) == 0) {
+                    if (!rows_.empty()) y += rows_.back().height + gy;
+                    rows_.push_back({ cells_.size(), cells_.size(), y, 0.0f });
+                }
+                const float h = children[i]->measure(col_w_, FLT_MAX).height;
+                cells_.push_back({ i, h });
+                Row& row = rows_.back();
+                row.end = cells_.size();
+                row.height = std::max(row.height, h);
+            }
+            height_ = 2.0f * pad + (rows_.empty() ? 0.0f : y + rows_.back().height);
+            valid_ = options.virtualize_rows;
+        }
+
         int resolve_columns(float inner_w, float gap_x, float s) const {
             if (options.columns > 0) return options.columns;
             const float min_w = std::max(40.0f * s, options.min_column_width * s);
             return std::max(1, static_cast<int>(floorf((inner_w + gap_x) / (min_w + gap_x))));
+        }
+    };
+
+    struct SplitRowOptions {
+        float gap = 8.0f;
+        Align align = Align::Center;
+        bool expand_x = true;
+    };
+
+    struct SplitRow : Component {
+        Child left;
+        Child right;
+        SplitRowOptions options;
+
+        template <typename LeftT, typename RightT>
+            requires std::is_base_of_v<Component, std::remove_cvref_t<LeftT>>&&
+        std::is_base_of_v<Component, std::remove_cvref_t<RightT>>
+            SplitRow(LeftT&& l, RightT&& r, SplitRowOptions opts = {})
+            : left(make_child(std::forward<LeftT>(l))),
+            right(make_child(std::forward<RightT>(r))),
+            options(std::move(opts)) {
+        }
+
+        bool expands_x() const override { return options.expand_x; }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            HorizontalList row({ .gap = options.gap, .align = options.align, .expand_x = options.expand_x });
+            if (left) row.children.push_back(Child(left.get()));
+            row.children.push_back(make_child(Spacer::flex()));
+            if (right) row.children.push_back(Child(right.get()));
+            return row.measure(available_w, available_h);
+        }
+
+        void render(Rectangle bounds) override {
+            HorizontalList row({ .gap = options.gap, .align = options.align, .expand_x = options.expand_x });
+            if (left) row.children.push_back(Child(left.get()));
+            row.children.push_back(make_child(Spacer::flex()));
+            if (right) row.children.push_back(Child(right.get()));
+            row.render(bounds);
+        }
+    };
+
+    struct PageHeaderOptions {
+        std::string title;
+        std::string subtitle;
+        bool divider = true;
+        float gap = 12.0f;
+    };
+
+    struct PageHeader : Component {
+        PageHeaderOptions options;
+        Child right;
+
+        explicit PageHeader(PageHeaderOptions opts = {})
+            : options(std::move(opts)) {
+        }
+
+        template <typename RightT>
+            requires std::is_base_of_v<Component, std::remove_cvref_t<RightT>>
+        PageHeader(PageHeaderOptions opts, RightT&& r)
+            : options(std::move(opts)), right(make_child(std::forward<RightT>(r))) {
+        }
+
+        bool expands_x() const override { return true; }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            BoldText title_text(options.title, { .size = TextSize::SuperTitle });
+            Text subtitle_text(options.subtitle, { .profile = Profile::TextDisabled, .size = TextSize::Regular });
+            VerticalList heading({ .gap = 4.0f }, title_text);
+            if (!options.subtitle.empty()) heading.add(subtitle_text);
+
+            Divider divider;
+            VerticalList root({ .gap = options.gap, .align = Align::Stretch });
+            if (right) {
+                SplitRow top(heading, *right, { .gap = options.gap, .align = Align::Center });
+                root.add(top);
+                if (options.divider) root.add(divider);
+                return root.measure(available_w, available_h);
+            }
+            root.add(heading);
+            if (options.divider) root.add(divider);
+            return root.measure(available_w, available_h);
+        }
+
+        void render(Rectangle bounds) override {
+            BoldText title_text(options.title, { .size = TextSize::SuperTitle });
+            Text subtitle_text(options.subtitle, { .profile = Profile::TextDisabled, .size = TextSize::Regular });
+            VerticalList heading({ .gap = 4.0f }, title_text);
+            if (!options.subtitle.empty()) heading.add(subtitle_text);
+
+            Divider divider;
+            VerticalList root({ .gap = options.gap, .align = Align::Stretch });
+            if (right) {
+                SplitRow top(heading, *right, { .gap = options.gap, .align = Align::Center });
+                root.add(top);
+                if (options.divider) root.add(divider);
+                root.render(bounds);
+                return;
+            }
+            root.add(heading);
+            if (options.divider) root.add(divider);
+            root.render(bounds);
+        }
+    };
+
+    struct ScrollableGrid : Component {
+        ScrollView scroll;
+
+        explicit ScrollableGrid(GridOptions opts = {}, float wheel_speed = 48.0f)
+            : scroll(Grid(normalize_opts(std::move(opts))), { .wheel_speed = wheel_speed }) {
+        }
+
+        bool expands_x() const override { return true; }
+        bool expands_y() const override { return true; }
+
+        Grid& grid() { return *static_cast<Grid*>(scroll.content.get()); }
+        const Grid& grid() const { return *static_cast<const Grid*>(scroll.content.get()); }
+
+        template <typename T>
+        void add(T&& kid) { grid().add(std::forward<T>(kid)); }
+
+        void clear() { grid().clear(); }
+
+        LayoutSize measure(float available_w, float available_h) override {
+            return scroll.measure(available_w, available_h);
+        }
+
+        void render(Rectangle bounds) override {
+            scroll.render(bounds);
+        }
+
+    private:
+        static GridOptions normalize_opts(GridOptions opts) {
+            opts.expand_x = true;
+            if (opts.padding <= 0.0f) opts.padding = 16.0f;
+            return opts;
         }
     };
 
@@ -2598,7 +2854,7 @@ namespace qui {
                         { scaled_ok.x + (scaled_ok.width - ok_sz.x) * 0.5f, scaled_ok.y + (scaled_ok.height - ok_sz.y) * 0.5f },
                         body_size * scale, g_style.color(ColorSlot::Text).with_alpha(alpha).to_color());
                 }
-            });
+                });
 
             if (closing && t < 0.01f) {
                 open = false;
@@ -2851,7 +3107,8 @@ namespace qui {
                         selection_changed = true;
                         selected_title = tab.label.text();
                     }
-                } else if (close_clicked) {
+                }
+                else if (close_clicked) {
                     const bool closing_active = (active_tab_id == tab.tab_id);
                     if (closing_active) {
                         if (i + 1 < tabs.size()) active_tab_id = tabs[i + 1].tab_id;
@@ -2927,7 +3184,8 @@ namespace qui {
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
                         const float new_thumb_x = std::clamp(GetMousePosition().x - drag_offset, bounds.x, bounds.x + track_w - thumb_w);
                         scroll_x = ((new_thumb_x - bounds.x) / std::max(1.0f, track_w - thumb_w)) * max_scroll;
-                    } else {
+                    }
+                    else {
                         dragging_bar = false;
                     }
                 }
@@ -2992,7 +3250,8 @@ namespace qui {
                 }
                 dropdown_progress = 1.0f;
                 dropdown_t = 1.0f;
-            } else if (dropdown_closing) {
+            }
+            else if (dropdown_closing) {
                 dropdown_progress = std::min(1.0f, dropdown_progress + safe_dt / 0.12f);
                 dropdown_t = 1.0f - dropdown_progress * dropdown_progress;
                 if (dropdown_progress >= 1.0f) {
@@ -3002,7 +3261,8 @@ namespace qui {
                     dropdown_t = 0.0f;
                     return false;
                 }
-            } else {
+            }
+            else {
                 dropdown_progress = std::min(1.0f, dropdown_progress + safe_dt / 0.16f);
                 const float inv = 1.0f - dropdown_progress;
                 dropdown_t = 1.0f - inv * inv * inv;
@@ -3068,7 +3328,8 @@ namespace qui {
                     close_dropdown();
                 }
                 g_ctx.bypass_popup_block = false;
-            } else {
+            }
+            else {
                 for (int i = 0; i < item_count; ++i) {
                     hovers_copy[static_cast<size_t>(i)] = dropdown_hovers[static_cast<size_t>(i)];
                 }
@@ -3129,7 +3390,7 @@ namespace qui {
                         };
                         labels_copy[static_cast<size_t>(i)].render(lbl_rect, &text_col, alpha, TextSize::Regular, false, scale);
                     }
-                });
+                    });
             }
 
             if (selected_index >= 0) {
@@ -3166,14 +3427,14 @@ namespace qui {
         template <typename TopT, typename BodyT>
         Window(WindowOptions opts, TopT&& top, BodyT&& content)
             : options(std::move(opts)),
-              topbar(make_child(std::forward<TopT>(top))),
-              body(make_child(std::forward<BodyT>(content))) {
+            topbar(make_child(std::forward<TopT>(top))),
+            body(make_child(std::forward<BodyT>(content))) {
         }
 
         template <typename BodyT>
         Window(WindowOptions opts, BodyT&& content)
             : options(std::move(opts)),
-              body(make_child(std::forward<BodyT>(content))) {
+            body(make_child(std::forward<BodyT>(content))) {
         }
 
         LayoutSize measure(float available_w, float available_h) override {
@@ -3210,7 +3471,7 @@ namespace qui {
             const float topbar_top = explicit_topbar ? bounds.y : inner_y;
 
             if (has_topbar) {
-                const Rectangle header_bounds = { bounds.x, bounds.y, bounds.width, (topbar_top - bounds.y) + topbar_h };
+                const Rectangle header_bounds = compute_header_bounds(bounds, s);
                 const float lights_gap = 16.0f * s;
                 const LayoutSize lights_sz = options.show_traffic_lights ? traffic_lights.measure() : LayoutSize{};
                 const float top_avail_w = std::max(0.0f, inner_w - (options.show_traffic_lights ? (lights_sz.width + lights_gap) : 0.0f));
@@ -3252,7 +3513,8 @@ namespace qui {
                         g_ctx.dragging_window = false;
                         if (maximized) detail::restore_app_window();
                         else detail::maximize_app_window();
-                    } else {
+                    }
+                    else {
                         g_ctx.last_header_click_time = now;
                     }
                 }
@@ -3281,7 +3543,8 @@ namespace qui {
             if (is_card) {
                 const LayoutSize card_sz = measure(options.width * s, 0.0f);
                 win_rect = { shadow_pad, shadow_pad, card_sz.width, card_sz.height };
-            } else {
+            }
+            else {
                 win_rect = {
                     shadow_pad,
                     shadow_pad,
@@ -3295,7 +3558,7 @@ namespace qui {
             if (maximized) push_style_var(StyleVar::WindowRounding, 0.0f);
 
             const bool using_pop_pass = (pop_alpha < 0.999f || fabsf(pop_scale - 1.0f) > 0.001f);
-            detail::begin_ui_frame();
+            detail::begin_ui_frame(win_rect, maximized, using_pop_pass);
             if (using_pop_pass) detail::begin_pop_pass();
             detail::begin_ui_blend();
 
@@ -3315,7 +3578,8 @@ namespace qui {
             render(win_rect);
 
             handle_input_tab_navigation();
-            handle_window_drag(win_rect, maximized);
+            const Rectangle drag_bounds = is_card ? win_rect : compute_header_bounds(win_rect, s);
+            handle_window_drag(drag_bounds, maximized);
 
             if (modal) modal->render_overlay(win_rect);
 
@@ -3360,6 +3624,17 @@ namespace qui {
             }
             return h;
         }
+
+        Rectangle compute_header_bounds(Rectangle bounds, float s) const {
+            const float pad = options.padding * s;
+            const float inner_w = std::max(1.0f, bounds.width - pad * 2.0f);
+            const float topbar_h = measure_topbar_height(inner_w, s);
+            const bool has_topbar = static_cast<bool>(topbar) || options.show_traffic_lights;
+            if (!has_topbar) return { 0.0f, 0.0f, 0.0f, 0.0f };
+            const bool explicit_topbar = (options.topbar_height > 0.0f);
+            const float topbar_top = explicit_topbar ? bounds.y : (bounds.y + pad);
+            return { bounds.x, bounds.y, bounds.width, (topbar_top - bounds.y) + topbar_h };
+        }
     };
 
     // ------------------------------------------------------------------
@@ -3373,6 +3648,10 @@ namespace qui {
         std::string icon_font_path = "Lucide.ttf";
         float regular_font_weight = 0.80f;
         float icon_font_weight = 0.0f;
+        bool limit_fps_to_hz = true;
+        // False caches the floating frame around an opaque GPU-rendered interior.
+        // True uses the full per-pixel presenter for translucent interiors.
+        bool layered_window = true;
     };
 
     struct App {
@@ -3385,13 +3664,14 @@ namespace qui {
         explicit App(std::string app_title, Colors app_colors = {},
             Transition transition = Transition::PopInPopOut, AppOptions app_options = {})
             : title(std::move(app_title)),
-              colors(std::move(app_colors)),
-              transition_mode(transition),
-              options(std::move(app_options)) {
+            colors(std::move(app_colors)),
+            transition_mode(transition),
+            options(std::move(app_options)) {
             detail::enable_dpi_awareness();
 
 #if defined(_WIN32)
-            SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_HIDDEN);
+            SetConfigFlags(FLAG_WINDOW_UNDECORATED |
+                (options.layered_window ? FLAG_WINDOW_HIDDEN : FLAG_WINDOW_RESIZABLE));
 #elif defined(__APPLE__)
             SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_TRANSPARENT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
 #else
@@ -3402,13 +3682,20 @@ namespace qui {
             SetExitKey(KEY_NULL);
 
 #ifdef _WIN32
-            const int hz = GetMonitorRefreshRate(GetCurrentMonitor());
-            SetTargetFPS(hz > 0 ? hz : 60);
+            if (options.limit_fps_to_hz)
+            {
+                const int hz = GetMonitorRefreshRate(GetCurrentMonitor());
+                SetTargetFPS(hz > 0 ? hz : 60);
+            }
+            else
+            {
+                SetTargetFPS(0);
+            }
 #else
             SetTargetFPS(0);
 #endif
 
-            if (!detail::init()) {
+            if (!detail::init(options.layered_window)) {
                 CloseWindow();
                 return;
             }
@@ -3465,7 +3752,8 @@ namespace qui {
             StateEntry entry;
             if constexpr (std::is_lvalue_reference_v<T>) {
                 entry.ptr = &window;
-            } else {
+            }
+            else {
                 entry.owned = std::make_unique<BaseT>(std::forward<T>(window));
                 entry.ptr = entry.owned.get();
             }
@@ -3558,7 +3846,8 @@ namespace qui {
 
             if (win.options.mode == WindowMode::Panel) {
                 detail::fit_window_to_monitor_work_area(static_cast<int>(48.0f * dpi_scale));
-            } else {
+            }
+            else {
                 const float shadow_pad = 76.0f * dpi_scale;
                 const LayoutSize sz = win.measure(win.options.width * dpi_scale, 0.0f);
                 const float card_h = (win.cached_card_h > 0.0f) ? win.cached_card_h : sz.height;
@@ -3578,9 +3867,6 @@ namespace qui {
 #define Rectangle    W32_Rectangle
 #define CloseWindow  W32_CloseWindow
 #define ShowCursor   W32_ShowCursor
-#define LoadImage    W32_LoadImage
-#define DrawText     W32_DrawText
-#define DrawTextEx   W32_DrawTextEx
 #define PlaySound    W32_PlaySound
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -3759,6 +4045,27 @@ namespace qui::detail {
     )";
 #endif
 
+#ifdef _WIN32
+    // Direct mode uses the real GLFW window for the opaque interior. Only the
+    // antialiased edge and shadow need a per-pixel alpha surface on Windows.
+    struct FrameKey {
+        int width, height;
+        float x, y, w, h, radius, border, spread, dx, dy;
+        int fill, line, shadow;
+        bool operator==(const FrameKey&) const = default;
+    };
+
+    struct FloatingFrame {
+        HWND overlay = nullptr;
+        FrameKey key = {};
+        bool current = false;
+        bool animating = false;
+        bool capture = false;
+        bool clipped = false;
+        POINT position = {};
+    };
+#endif
+
     struct BackendState {
         Texture2D white_tex = {};
 
@@ -3789,6 +4096,7 @@ namespace qui::detail {
         int win_rt_w = 0, win_rt_h = 0;
         bool in_win_rt = false;
 
+        FloatingFrame frame;
         HWND glfw_hwnd = nullptr;
         HWND layer_hwnd = nullptr;
         bool layer_shown = false;
@@ -3898,7 +4206,8 @@ namespace qui::detail {
                 if (!(HIWORD(lparam) & KF_EXTENDED) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
                     g_bk.home_end_force_shift = true;
                 }
-            } else if (wparam == VK_END) {
+            }
+            else if (wparam == VK_END) {
                 g_bk.end_pressed = true;
                 if (!(HIWORD(lparam) & KF_EXTENDED) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
                     g_bk.home_end_force_shift = true;
@@ -3945,6 +4254,115 @@ namespace qui::detail {
     }
 #endif
 
+#ifdef _WIN32
+    inline void reset_floating_frame() {
+        auto& f = g_bk.frame;
+        if (f.overlay) DestroyWindow(f.overlay);
+        if (f.clipped && g_bk.glfw_hwnd) SetWindowRgn(g_bk.glfw_hwnd, nullptr, TRUE);
+        f = {};
+    }
+
+    inline void prepare_floating_frame(Rectangle box, bool maximized, bool pop) {
+        auto& f = g_bk.frame;
+        if (maximized && !pop) {
+            if (f.overlay || f.clipped) reset_floating_frame();
+            return;
+        }
+        const float fb = get_fb_scale();
+        const auto& sh = g_style.window_shadow;
+        const FrameKey key = {
+            GetRenderWidth(), GetRenderHeight(), box.x * fb, box.y * fb,
+            box.width * fb, box.height * fb, g_style.window_rounding * fb,
+            g_style.window_border_size * fb, sh.spread, sh.offset.x, sh.offset.y,
+            ColorToInt(g_style.color(ColorSlot::WindowBg).to_color()),
+            ColorToInt(g_style.color(ColorSlot::Border).to_color()),
+            ColorToInt(sh.effective_color().to_color())
+        };
+        f.capture = pop || !f.current || !(key == f.key);
+        f.animating = pop;
+        f.key = key;
+    }
+
+    inline void position_floating_frame() {
+        auto& f = g_bk.frame;
+        if (!f.overlay || IsIconic(g_bk.glfw_hwnd)) return;
+        POINT p = {};
+        if (ClientToScreen(g_bk.glfw_hwnd, &p) &&
+            (p.x != f.position.x || p.y != f.position.y)) {
+            if (SetWindowPos(f.overlay, nullptr, p.x, p.y, 0, 0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER)) f.position = p;
+        }
+    }
+
+    // Clear exactly the pixels covered by the native window. A positive DIB
+    // height means bottom-up rows, matching glReadPixels.
+    inline bool cut_out_interior(HRGN region, const FrameKey& k) {
+        const DWORD bytes = GetRegionData(region, 0, nullptr);
+        if (!bytes) return false;
+        std::vector<DWORD> storage((bytes + sizeof(DWORD) - 1) / sizeof(DWORD));
+        auto* data = reinterpret_cast<RGNDATA*>(storage.data());
+        if (!GetRegionData(region, bytes, data)) return false;
+        auto* pixels = static_cast<uint32_t*>(g_bk.dib_bits);
+        const auto* rects = reinterpret_cast<const RECT*>(data->Buffer);
+        for (DWORD i = 0; i < data->rdh.nCount; ++i) {
+            const RECT& r = rects[i];
+            for (int y = r.top; y < r.bottom; ++y) {
+                auto* row = pixels + size_t(k.height - 1 - y) * k.width;
+                std::fill(row + r.left, row + r.right, 0u);
+            }
+        }
+        return true;
+    }
+
+    inline bool publish_floating_frame() {
+        auto& f = g_bk.frame;
+        const auto& k = f.key;
+        HWND owner = g_bk.glfw_hwnd;
+        if (k.width < 1 || k.height < 1 || !owner) return false;
+        if (!f.overlay) {
+            f.overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE |
+                WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, owner, nullptr,
+                GetModuleHandleW(nullptr), nullptr);
+            if (!f.overlay) return false;
+        }
+        ensure_win32_dib(k.width, k.height);
+        if (!g_bk.dib_bits) return false;
+        glReadPixels(0, 0, k.width, k.height, GL_BGRA, GL_UNSIGNED_BYTE, g_bk.dib_bits);
+
+        // During the short pop transition the entire surface is translucent.
+        // Leave the native window in place with an empty region until it ends.
+        const int left = std::max(0, int(ceilf(k.x)) + 2);
+        const int top = std::max(0, int(ceilf(k.y)) + 2);
+        const int right = std::min(k.width, int(floorf(k.x + k.w)) - 2);
+        const int bottom = std::min(k.height, int(floorf(k.y + k.h)) - 2);
+        if (left >= right || top >= bottom) return false;
+        const int diameter = std::max(1, int(ceilf(2 * k.radius)) - 4);
+        HRGN region = f.animating ? CreateRectRgn(0, 0, 0, 0) :
+            CreateRoundRectRgn(left, top, right, bottom, diameter, diameter);
+        if (!region) return false;
+        if (!f.animating && !cut_out_interior(region, k)) {
+            DeleteObject(region);
+            return false;
+        }
+
+        POINT dst = {}, src = {};
+        ClientToScreen(owner, &dst);
+        SIZE size = { k.width, k.height };
+        BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        if (!UpdateLayeredWindow(f.overlay, nullptr, &dst, &size, g_bk.mem_dc, &src,
+            0, &blend, ULW_ALPHA) || !SetWindowRgn(owner, region, TRUE)) {
+            DeleteObject(region);
+            return false;
+        }
+        // The system owns region after a successful SetWindowRgn.
+        f.clipped = true;
+        f.position = dst;
+        f.current = !f.animating;
+        if (!IsWindowVisible(f.overlay)) ShowWindow(f.overlay, SW_SHOWNOACTIVATE);
+        return true;
+    }
+#endif
+
     inline void color_to_vec4(Color c, float out[4]) {
         out[0] = static_cast<float>(c.r) / 255.0f;
         out[1] = static_cast<float>(c.g) / 255.0f;
@@ -3952,7 +4370,7 @@ namespace qui::detail {
         out[3] = static_cast<float>(c.a) / 255.0f;
     }
 
-    inline bool init() {
+    inline bool init([[maybe_unused]] bool layered_window) {
         Image img = GenImageColor(1, 1, WHITE);
         g_bk.white_tex = LoadTextureFromImage(img);
         UnloadImage(img);
@@ -3980,7 +4398,7 @@ namespace qui::detail {
 
 #ifdef _WIN32
         g_bk.glfw_hwnd = reinterpret_cast<HWND>(GetWindowHandle());
-        if (g_bk.glfw_hwnd) {
+        if (layered_window && g_bk.glfw_hwnd) {
             LONG_PTR ex = GetWindowLongPtrW(g_bk.glfw_hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(g_bk.glfw_hwnd, GWL_EXSTYLE, (ex & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW);
 
@@ -4010,6 +4428,7 @@ namespace qui::detail {
 
     inline void shutdown() {
 #ifdef _WIN32
+        reset_floating_frame();
         if (g_bk.layer_hwnd) {
             DestroyWindow(g_bk.layer_hwnd);
             g_bk.layer_hwnd = nullptr;
@@ -4029,6 +4448,8 @@ namespace qui::detail {
             UnloadRenderTexture(g_bk.win_rt);
             g_bk.win_rt = {};
         }
+        g_bk.glfw_hwnd = nullptr;
+        g_bk.requested_cursor = MOUSE_CURSOR_DEFAULT;
         g_bk.layer_shown = false;
         g_bk.close_requested = false;
         g_bk.is_maximized = false;
@@ -4177,7 +4598,8 @@ namespace qui::detail {
             SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
             entry.font = f;
             entry.owns_font = true;
-        } else if (f.texture.id > 0) {
+        }
+        else if (f.texture.id > 0) {
             UnloadFont(f);
         }
 
@@ -4236,7 +4658,7 @@ namespace qui::detail {
         const int sw = std::max(0, static_cast<int>(ceilf((logical_rect.x + logical_rect.width) * fb)) - sx);
         const int target_h = g_bk.in_pop_rt ? g_bk.pop_rt_h :
 #ifdef _WIN32
-            (g_bk.in_win_rt ? g_bk.win_rt_h : GetRenderHeight());
+        (g_bk.in_win_rt ? g_bk.win_rt_h : GetRenderHeight());
 #else
             GetRenderHeight();
 #endif
@@ -4245,6 +4667,11 @@ namespace qui::detail {
         const int gl_y = target_h - (sy_top + sh);
         rlEnableScissorTest();
         rlScissor(sx, gl_y, sw, sh);
+    }
+
+    inline std::optional<Rectangle> current_scissor() {
+        if (g_bk.scissor_stack.empty()) return std::nullopt;
+        return g_bk.scissor_stack.back();
     }
 
     inline void push_scissor(Rectangle rect) {
@@ -4260,7 +4687,8 @@ namespace qui::detail {
         if (g_bk.scissor_stack.empty()) {
             rlDrawRenderBatchActive();
             rlDisableScissorTest();
-        } else {
+        }
+        else {
             apply_physical_scissor(g_bk.scissor_stack.back());
         }
     }
@@ -4332,8 +4760,13 @@ namespace qui::detail {
         EndShaderMode();
     }
 
-    inline void begin_ui_frame() {
+    inline void begin_ui_frame([[maybe_unused]] Rectangle box,
+        [[maybe_unused]] bool maximized, [[maybe_unused]] bool pop) {
 #ifdef _WIN32
+        if (!g_bk.layer_hwnd) {
+            prepare_floating_frame(box, maximized, pop);
+            if (!g_bk.frame.capture) return;
+        }
         const int rw = std::max(1, GetRenderWidth());
         const int rh = std::max(1, GetRenderHeight());
         if (g_bk.win_rt.id == 0 || g_bk.win_rt_w != rw || g_bk.win_rt_h != rh) {
@@ -4357,10 +4790,29 @@ namespace qui::detail {
 
     inline void end_ui_frame() {
 #ifdef _WIN32
-        if (!g_bk.in_win_rt) return;
+        if (!g_bk.in_win_rt) {
+            position_floating_frame();
+            return;
+        }
         const float fb = get_fb_scale();
         if (fabsf(fb - 1.0f) > 0.001f) EndMode2D();
         rlDrawRenderBatchActive();
+
+        if (!g_bk.layer_hwnd) {
+            if (!publish_floating_frame()) {
+                TraceLog(LOG_WARNING, "QUI: Cannot update transparent frame");
+                reset_floating_frame();
+            }
+            EndTextureMode();
+            g_bk.in_win_rt = false;
+            if (!g_bk.frame.animating) {
+                // Populate the newly exposed interior on this frame, too.
+                const auto& tex = g_bk.win_rt.texture;
+                DrawTexturePro(tex, { 0, 0, float(tex.width), -float(tex.height) },
+                    { 0, 0, float(GetScreenWidth()), float(GetScreenHeight()) }, { 0, 0 }, 0, WHITE);
+            }
+            return;
+        }
 
         if (g_bk.layer_hwnd && !IsIconic(g_bk.layer_hwnd) && g_bk.win_rt_w > 0 && g_bk.win_rt_h > 0) {
             ensure_win32_dib(g_bk.win_rt_w, g_bk.win_rt_h);
@@ -4430,12 +4882,14 @@ namespace qui::detail {
         g_bk.in_pop_rt = false;
 
 #ifdef _WIN32
-        BeginTextureMode(g_bk.win_rt);
-        g_bk.in_win_rt = true;
-        if (fabsf(fb - 1.0f) > 0.001f) {
-            Camera2D cam = {};
-            cam.zoom = fb;
-            BeginMode2D(cam);
+        if (g_bk.layer_hwnd || g_bk.frame.capture) {
+            BeginTextureMode(g_bk.win_rt);
+            g_bk.in_win_rt = true;
+            if (fabsf(fb - 1.0f) > 0.001f) {
+                Camera2D cam = {};
+                cam.zoom = fb;
+                BeginMode2D(cam);
+            }
         }
 #endif
         if (alpha <= 0.002f) return;
@@ -4647,7 +5101,8 @@ namespace qui::detail {
 #ifdef _WIN32
         if (g_bk.requested_cursor != cursor) {
             g_bk.requested_cursor = cursor;
-            SetCursor(cursor_for_raylib_id(cursor));
+            if (g_bk.layer_hwnd) SetCursor(cursor_for_raylib_id(cursor));
+            else SetMouseCursor(cursor);
         }
 #else
         SetMouseCursor(cursor);
