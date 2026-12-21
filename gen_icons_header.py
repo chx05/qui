@@ -26,7 +26,7 @@ def main():
     for name, info in data.items():
         var_name = sanitize_name(name)
         
-        # Estrae il decimale da "&#58757;" oppure converte l'esadecimale "\\e585"
+        # Read the decimal HTML entity or fall back to the hexadecimal code.
         raw_unicode = info.get("unicode", "")
         match = re.search(r"\d+", raw_unicode)
         if match:
@@ -39,7 +39,7 @@ def main():
         if code > max_code:
             max_code = code
 
-    # uint16_t copre fino a 65535 (il range Unicode PUA standard di Lucide rientra qui)
+    # Use the narrowest type that fits all icon codepoints.
     int_type = "uint16_t" if max_code <= 0xFFFF else "uint32_t"
 
     output = [
@@ -62,7 +62,7 @@ def main():
     with open("Lucide.hpp", "w", encoding="utf-8") as f:
         f.write("\n".join(output))
 
-    print(f"Generato 'Lucide.hpp' con {len(icons)} icone (tipo: {int_type}).")
+    print(f"Generated 'Lucide.hpp' with {len(icons)} icons ({int_type}).")
 
 if __name__ == "__main__":
     main()

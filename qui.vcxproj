@@ -140,8 +140,67 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="Lucide.hpp" />
-    <ClInclude Include="Lib.hpp" />
+    <ClInclude Include="include\qui\app\app.hpp" />
+    <ClInclude Include="include\qui\app\scene_transition.hpp" />
+    <ClInclude Include="include\qui\app\traffic_lights.hpp" />
+    <ClInclude Include="include\qui\app\window.hpp" />
+    <ClInclude Include="include\qui\backend\dpi.hpp" />
+    <ClInclude Include="include\qui\backend\fonts.hpp" />
+    <ClInclude Include="include\qui\backend\frame.hpp" />
+    <ClInclude Include="include\qui\backend\icons.hpp" />
+    <ClInclude Include="include\qui\backend\input.hpp" />
+    <ClInclude Include="include\qui\backend\lifecycle.hpp" />
+    <ClInclude Include="include\qui\backend\raylib_api.hpp" />
+    <ClInclude Include="include\qui\backend\scissor.hpp" />
+    <ClInclude Include="include\qui\backend\shaders.hpp" />
+    <ClInclude Include="include\qui\backend\shapes.hpp" />
+    <ClInclude Include="include\qui\backend\state.hpp" />
+    <ClInclude Include="include\qui\backend\ui_font.hpp" />
+    <ClInclude Include="include\qui\backend\win32\api.hpp" />
+    <ClInclude Include="include\qui\backend\win32\floating_frame.hpp" />
+    <ClInclude Include="include\qui\backend\win32\window.hpp" />
+    <ClInclude Include="include\qui\backend\window.hpp" />
+    <ClInclude Include="include\qui\core\color.hpp" />
+    <ClInclude Include="include\qui\core\component.hpp" />
+    <ClInclude Include="include\qui\core\context.hpp" />
+    <ClInclude Include="include\qui\core\format_price.hpp" />
+    <ClInclude Include="include\qui\core\id.hpp" />
+    <ClInclude Include="include\qui\core\input.hpp" />
+    <ClInclude Include="include\qui\core\style.hpp" />
+    <ClInclude Include="include\qui\core\text_wrap.hpp" />
+    <ClInclude Include="include\qui\core\theme.hpp" />
+    <ClInclude Include="include\qui\core\types.hpp" />
+    <ClInclude Include="include\qui\layout\grid.hpp" />
+    <ClInclude Include="include\qui\layout\list.hpp" />
+    <ClInclude Include="include\qui\layout\scroll_view.hpp" />
+    <ClInclude Include="include\qui\layout\scrollable_grid.hpp" />
+    <ClInclude Include="include\qui\layout\spacer.hpp" />
+    <ClInclude Include="include\qui\layout\split_row.hpp" />
+    <ClInclude Include="include\qui\widgets\badge.hpp" />
+    <ClInclude Include="include\qui\widgets\button.hpp" />
+    <ClInclude Include="include\qui\widgets\card.hpp" />
+    <ClInclude Include="include\qui\widgets\check_box.hpp" />
+    <ClInclude Include="include\qui\widgets\circle_button.hpp" />
+    <ClInclude Include="include\qui\widgets\detail\tab_dropdown.inl" />
+    <ClInclude Include="include\qui\widgets\detail\text_edit.hpp" />
+    <ClInclude Include="include\qui\widgets\divider.hpp" />
+    <ClInclude Include="include\qui\widgets\icon.hpp" />
+    <ClInclude Include="include\qui\widgets\label.hpp" />
+    <ClInclude Include="include\qui\widgets\labeled_text_box.hpp" />
+    <ClInclude Include="include\qui\widgets\notice_modal.hpp" />
+    <ClInclude Include="include\qui\widgets\page_header.hpp" />
+    <ClInclude Include="include\qui\widgets\tab_view.hpp" />
+    <ClInclude Include="include\qui\widgets\tabs_list.hpp" />
+    <ClInclude Include="include\qui\widgets\text.hpp" />
+    <ClInclude Include="include\qui\widgets\text_box.hpp" />
+    <ClInclude Include="Lucide.hpp">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </ClInclude>
+    <ClInclude Include="Lib.hpp">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Demo.cpp" />

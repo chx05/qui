@@ -9,18 +9,201 @@
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
     </Filter>
+    <Filter Include="Header Files\app">
+      <UniqueIdentifier>{D25A72B4-7D6D-4B48-B457-F223A305B82C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\backend">
+      <UniqueIdentifier>{2AE3185F-D910-4046-A6E6-06D5951DA622}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\backend\win32">
+      <UniqueIdentifier>{83268ECD-9A2C-4C5C-A371-41D7B137347F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core">
+      <UniqueIdentifier>{19F7A262-F03E-4551-9703-FD6ADB4A207C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\layout">
+      <UniqueIdentifier>{22C11AC0-CA0C-47DD-A48F-DA54700557BC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\widgets">
+      <UniqueIdentifier>{78698D4A-B931-4001-B9F8-6FCD6E3F57F1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\widgets\detail">
+      <UniqueIdentifier>{18E9BE2D-2A26-455B-8D91-03BE8997934B}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Resource Files">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Main.cpp">
+    <ClCompile Include="Demo.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="include\qui\app\app.hpp">
+      <Filter>Header Files\app</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\app\scene_transition.hpp">
+      <Filter>Header Files\app</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\app\traffic_lights.hpp">
+      <Filter>Header Files\app</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\app\window.hpp">
+      <Filter>Header Files\app</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\dpi.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\fonts.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\frame.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\icons.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\input.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\lifecycle.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\raylib_api.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\scissor.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\shaders.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\shapes.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\state.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\ui_font.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\win32\api.hpp">
+      <Filter>Header Files\backend\win32</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\win32\floating_frame.hpp">
+      <Filter>Header Files\backend\win32</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\win32\window.hpp">
+      <Filter>Header Files\backend\win32</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\window.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\color.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\component.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\context.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\format_price.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\id.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\input.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\style.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\text_wrap.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\theme.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\core\types.hpp">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\grid.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\list.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\scroll_view.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\scrollable_grid.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\spacer.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\layout\split_row.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\badge.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\button.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\card.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\check_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\circle_button.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\detail\tab_dropdown.inl">
+      <Filter>Header Files\widgets\detail</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\detail\text_edit.hpp">
+      <Filter>Header Files\widgets\detail</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\divider.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\icon.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\label.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\labeled_text_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\notice_modal.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\page_header.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\tab_view.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\tabs_list.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\text.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\text_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
     <ClInclude Include="Lib.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Lucide.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

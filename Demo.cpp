@@ -1,4 +1,5 @@
-#include "Lib.hpp"
+#include "qui.hpp"
+
 
 // Export from one translation unit in the executable. Define QUI_SYSTEM_GPU
 // to leave adapter selection entirely to Windows and the driver.
@@ -7,6 +8,7 @@ extern "C" {
     __declspec(dllexport) DWORD NvOptimusEnablement = 1;
 }
 #endif
+
 
 using namespace qui;
 
@@ -348,35 +350,17 @@ int main(int argc, char** argv) {
     );
     VerticalList placeholder_tab({ .gap = 12.0f }, tab_title, tab_description, Spacer::flex());
 
+    std::vector<Invoice> invoices_data;
+    for (auto i = 0; i < 100; i++)
+        invoices_data.push_back({ std::string("INV-") + std::to_string(i), "Something abc", (double)(i % 100), (i % 8 ? InvoiceStatus::Paid : InvoiceStatus::Unpaid) });
+
     TabView tab_view;
     tab_view.set_fallback(placeholder_tab, [&](const std::string& name) {
         tab_title.content = name;
         tab_description.content = "Viewing " + name +
             " tab content. You can add more tabs via the + button, close them with the 'x', or scroll horizontally when overflowing.";
         });
-    tab_view.add("Invoices", InvoicesView({
-        { "INV-1042", "Brand Identity & Logo Design", 1850.00, InvoiceStatus::Paid },
-        { "INV-1043", "Web Application Development", 4200.00, InvoiceStatus::Unpaid },
-        { "INV-1044", "Cloud Hosting & Maintenance", 320.50, InvoiceStatus::Paid },
-        { "INV-1045", "UX Audit & Wireframing", 980.00, InvoiceStatus::Unpaid },
-        { "INV-1046", "SEO Optimization Package", 640.00, InvoiceStatus::Paid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        { "INV-1047", "Mobile App UI Kit", 1450.00, InvoiceStatus::Unpaid },
-        }));
+    tab_view.add("Invoices", InvoicesView(invoices_data));
 
     auto logout = [&]() {
         textbox_username.clear();
@@ -385,10 +369,10 @@ int main(int argc, char** argv) {
         app.swap_state("login_state");
         };
 
-    VerticalList logged_state_body({ .padding = 5.0f, .gap = 12.0f, .align = Align::Stretch },
+    /*VerticalList logged_state_body({ .padding = 5.0f, .gap = 12.0f, .align = Align::Stretch },
         tab_view,
         FpsText()
-    );
+    );*/
 
     auto starting_tab = IconedText(Lucide::gauge, "Dashboard");
     TabsList tabs({
@@ -416,7 +400,8 @@ int main(int argc, char** argv) {
     app.add_state("logged_state",
         Window({ .mode = WindowMode::Panel, .topbar_height = 60.0f },
             tabs,
-            logged_state_body
+            //logged_state_body
+            tab_view
         )
     );
 
