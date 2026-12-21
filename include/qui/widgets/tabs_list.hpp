@@ -2,7 +2,6 @@
 
 #include "../backend/scissor.hpp"
 #include "../backend/shapes.hpp"
-#include "../backend/ui_font.hpp"
 #include "../core/color.hpp"
 #include "../core/component.hpp"
 #include "../core/context.hpp"
@@ -10,11 +9,11 @@
 #include "../core/input.hpp"
 #include "../core/style.hpp"
 #include "../core/types.hpp"
+#include "context_menu.hpp"
 #include "label.hpp"
 
 #include <algorithm>
 #include <cfloat>
-#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -33,10 +32,9 @@ namespace qui {
 
     struct TabsOptions {
         std::vector<Label> initial_tabs = { "Dashboard" };
-        std::vector<Label> available_tabs = { "Dashboard", "Customers", "Services", "Documents", "Invoices" };
+        ContextMenu context_menu = { "Dashboard", "Customers", "Services", "Documents", "Invoices" };
         bool closable = true;
         bool addable = true;
-        bool animate_dropdown = true;
         std::optional<Shadow> shadow;
         tab_select_callback_t on_select;
     };
@@ -56,15 +54,6 @@ namespace qui {
         float drag_offset = 0.0f;
 
         float plus_hover = 0.0f;
-        Rectangle plus_btn_rect = {};
-
-        bool dropdown_open = false;
-        bool dropdown_closing = false;
-        int dropdown_opened_frame = -1;
-        float dropdown_progress = 0.0f;
-        float dropdown_t = 0.0f;
-        Vector2 dropdown_anchor = {};
-        std::vector<float> dropdown_hovers;
 
         explicit TabsList(TabsOptions opts = {})
             : options(std::move(opts)) {
@@ -74,7 +63,6 @@ namespace qui {
                 tabs.push_back(TabItemData{ next_tab_id++, tab_label });
             }
             if (!tabs.empty()) active_tab_id = tabs.front().tab_id;
-            dropdown_hovers.assign(options.available_tabs.size(), 0.0f);
         }
 
         bool expands_x() const override { return true; }
@@ -117,9 +105,6 @@ namespace qui {
             const float tab_h = 28.0f * s;
             const float tab_gap = 4.0f * s;
             const float tab_y = bounds.y;
-
-            float font_size = 16.0f;
-            const detail::UiFont* f = current_font(&font_size);
 
             bool selection_changed = false;
             std::string selected_title;
@@ -198,7 +183,7 @@ namespace qui {
                     lbl_sz.width,
                     lbl_sz.height
                 };
-                tab.label.render(lbl_rect, &text_col, 1.0f, TextSize::Regular, false);
+                tab.label.render(lbl_rect, tab.label.has_default_profile() ? &text_col : nullptr);
 
                 if (can_close) {
                     if (tab.close_hover_anim > 0.01f) {
@@ -239,7 +224,7 @@ namespace qui {
                 }
             }
 
-            if (options.addable) {
+            if (options.addable && !options.context_menu.empty()) {
                 if (!tabs.empty()) cursor_x += tab_gap;
                 const float size = 28.0f * s;
                 const Rectangle r = { cursor_x, tab_y, size, size };
@@ -265,9 +250,7 @@ namespace qui {
                 detail::draw_sdf_line({ center.x - arm, center.y }, { center.x + arm, center.y }, 1.5f * s, plus_col);
                 detail::draw_sdf_line({ center.x, center.y - arm }, { center.x, center.y + arm }, 1.5f * s, plus_col);
 
-                if (clicked) {
-                    open_dropdown(r, s);
-                }
+                if (clicked) options.context_menu.open_below(r);
             }
 
             detail::pop_scissor();
@@ -313,21 +296,16 @@ namespace qui {
                 detail::draw_sdf_rect(thumb_rect, bar_h * 0.5f, apply_content_alpha(grab_col.to_color()));
             }
 
-            if (render_dropdown(bounds, s, dt, selected_title)) {
-                selection_changed = true;
+            auto& menu = options.context_menu;
+            if (!options.addable) menu.close();
+            menu.render();
+            if (auto choice = menu.take_selection()) {
+                add_tab(std::move(choice->label));
             }
-
-            if (selection_changed && on_select) {
+            else if (selection_changed && on_select) {
                 on_select(selected_title);
             }
         }
-
-    private:
-        void open_dropdown(Rectangle trigger_rect, float s);
-        void close_dropdown();
-        bool render_dropdown(Rectangle bar_bounds, float s, float dt, std::string& out_selected_title);
     };
 
 } // namespace qui
-
-#include "detail/tab_dropdown.inl"

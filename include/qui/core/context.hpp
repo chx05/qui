@@ -59,6 +59,7 @@ namespace qui {
         bool popup_active_last_frame = false;
         bool popup_active_this_frame = false;
         bool bypass_popup_block = false;
+        Rectangle overlay_bounds = {};
         std::vector<overlay_fn_t> deferred_overlays;
 
         bool dragging_window = false;

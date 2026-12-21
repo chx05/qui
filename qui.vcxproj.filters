@@ -164,8 +164,11 @@
     <ClInclude Include="include\qui\widgets\circle_button.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
-    <ClInclude Include="include\qui\widgets\detail\tab_dropdown.inl">
-      <Filter>Header Files\widgets\detail</Filter>
+    <ClInclude Include="include\qui\widgets\context_menu.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\context_menu_entry.hpp">
+      <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp">
       <Filter>Header Files\widgets\detail</Filter>
@@ -200,7 +203,7 @@
     <ClInclude Include="include\qui\widgets\text_box.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
-    <ClInclude Include="Lib.hpp">
+    <ClInclude Include="qui.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Lucide.hpp">
@@ -209,5 +212,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="tests\context_menu.cpp" />
   </ItemGroup>
 </Project>

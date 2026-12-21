@@ -12,7 +12,7 @@ try {
 
     # Compile each header as a separate translation unit to catch missing includes.
     $headers = (Get-ChildItem include\qui -Recurse -Filter *.hpp).FullName
-    cl.exe @flags /Zs /TP /MP4 @headers Lib.hpp
+    cl.exe @flags /Zs /TP /MP4 @headers qui.hpp
     if ($LASTEXITCODE) { throw 'Standalone header check failed.' }
 
     New-Item -ItemType Directory -Force x64\tests | Out-Null
@@ -20,7 +20,12 @@ try {
     if ($LASTEXITCODE) { throw 'Smoke test build failed.' }
     & .\x64\tests\smoke.exe
     if ($LASTEXITCODE) { throw 'Smoke test failed.' }
-    Write-Host "Passed $($headers.Count) standalone headers, Lib.hpp and the smoke test."
+
+    cl.exe @flags /MD /Fox64\tests\ /Fex64\tests\context_menu.exe tests\context_menu.cpp "$native\lib\x64\raylib.lib" winmm.lib shell32.lib
+    if ($LASTEXITCODE) { throw 'Context menu test build failed.' }
+    & .\x64\tests\context_menu.exe
+    if ($LASTEXITCODE) { throw 'Context menu test failed.' }
+    Write-Host "Passed $($headers.Count) standalone headers, qui.hpp, smoke and context menu tests."
 }
 finally {
     Pop-Location

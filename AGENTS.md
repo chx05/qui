@@ -1,6 +1,6 @@
 # Working on qui
 
-Header-only C++20 UI library built on raylib. `Lib.hpp` is the public umbrella.
+Header-only C++20 UI library built on raylib. `qui.hpp` is the public umbrella.
 `Demo.cpp` shows usage. Run the demo from the repository root so it finds the fonts.
 
 ## Find the relevant code
@@ -21,6 +21,6 @@ Search `Lucide.hpp` for individual icons. Regenerate it from `Lucide.json` with
 
 ## Edit and verify
 
-- Include direct dependencies in each header. Keep definitions inline. Add public headers to `Lib.hpp` and register new files in `qui.vcxproj` and its filters.
+- Include direct dependencies in each header. Keep definitions inline. Add public headers to `qui.hpp` and register new files in `qui.vcxproj` and its filters.
 - `make_child` borrows lvalues and owns rvalues. Keep borrowed components alive.
 - Restore NuGet packages from `packages.config`. In x64 Visual Studio Developer PowerShell, run `.\tests\check.ps1` for isolated headers and headless tests, then `msbuild qui.vcxproj /p:Platform=x64 /p:Configuration=Release` for the demo.

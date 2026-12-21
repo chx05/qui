@@ -181,7 +181,8 @@
     <ClInclude Include="include\qui\widgets\card.hpp" />
     <ClInclude Include="include\qui\widgets\check_box.hpp" />
     <ClInclude Include="include\qui\widgets\circle_button.hpp" />
-    <ClInclude Include="include\qui\widgets\detail\tab_dropdown.inl" />
+    <ClInclude Include="include\qui\widgets\context_menu.hpp" />
+    <ClInclude Include="include\qui\widgets\context_menu_entry.hpp" />
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp" />
     <ClInclude Include="include\qui\widgets\divider.hpp" />
     <ClInclude Include="include\qui\widgets\icon.hpp" />
@@ -211,6 +212,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="tests\context_menu.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

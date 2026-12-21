@@ -8,6 +8,7 @@
 #include "../core/style.hpp"
 #include "../core/types.hpp"
 
+#include <optional>
 #include <utility>
 
 namespace qui {
@@ -16,6 +17,7 @@ namespace qui {
         Profile profile = Profile::Text;
         TextSize size = TextSize::Default;
         float custom_size = 0.0f;
+        std::optional<Rgba> color;
     };
 
     inline float resolve_icon_pt_size(TextSize size, TextSize default_size = TextSize::Regular, float custom_size = 0.0f) {
@@ -45,7 +47,7 @@ namespace qui {
             float alpha_mul = 1.0f, TextSize default_size = TextSize::Regular, float scale = 1.0f) const {
             const float pt_size = resolve_icon_pt_size(options.size, default_size, options.custom_size);
             const Vector2 sz = detail::measure_icon_glyph(codepoint, pt_size, g_ctx.icon_font_weight, scale);
-            const Rgba base_col = color_override ? *color_override : g_style.color(profile_to_color_slot(options.profile));
+            const Rgba base_col = color_override ? *color_override : options.color.value_or(g_style.color(profile_to_color_slot(options.profile)));
             const Color col = apply_content_alpha(base_col.with_alpha(alpha_mul).to_color());
             const float y = bounds.y + (bounds.height - sz.y) * 0.5f;
             detail::draw_icon_glyph(codepoint, { bounds.x, y }, pt_size, col, g_ctx.icon_font_weight, scale);

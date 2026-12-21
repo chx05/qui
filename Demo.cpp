@@ -27,9 +27,33 @@ struct Invoice {
 
 using invoice_callback_t = std::function<void(const Invoice&)>;
 
+struct InvoiceMenu {
+    ContextMenu menu = {
+        ContextMenuItem(IconedText(Lucide::copy, "Copy invoice number"), "number"),
+        ContextMenuItem(IconedText(Lucide::banknote, "Copy amount"), "amount")
+    };
+    std::string number;
+    std::string amount;
+
+    void show(const Invoice& invoice) {
+        number = invoice.number;
+        amount = format_price(invoice.price, invoice.currency);
+        menu.open_at(GetMousePosition());
+    }
+
+    void render() {
+        menu.render();
+        if (auto choice = menu.take_selection()) {
+            if (choice->key == "number") SetClipboardText(number.c_str());
+            if (choice->key == "amount") SetClipboardText(amount.c_str());
+        }
+    }
+};
+
 struct InvoiceCardOptions {
     bool toggle_on_click = true;
     invoice_callback_t on_click;
+    InvoiceMenu* context_menu = nullptr;
 };
 
 struct InvoiceCard : Card {
@@ -64,6 +88,10 @@ struct InvoiceCard : Card {
             options.accent_profile = status_profile();
         }
         if (on_inv_click) on_inv_click(invoice);
+    }
+
+    void on_right_click() override {
+        if (inv_options.context_menu) inv_options.context_menu->show(invoice);
     }
 
     LayoutSize measure_content(float available_w, float available_h) override {
@@ -117,7 +145,7 @@ private:
 
 struct InvoicesViewOptions {
     std::string title = "Invoices";
-    std::string subtitle = "Click a card to toggle its status";
+    std::string subtitle = "Click to toggle status. Right-click to copy details.";
     float min_card_width = 280.0f;
     float gap = 16.0f;
     bool toggle_on_click = true;
@@ -137,6 +165,8 @@ private:
     };
     // Stable across moves into TabView. Recompute only after data changes.
     std::shared_ptr<Totals> totals = std::make_shared<Totals>();
+    // One stable menu for all cards, even when the grid skips off-screen rows.
+    std::unique_ptr<InvoiceMenu> invoice_menu = std::make_unique<InvoiceMenu>();
 
 public:
     explicit InvoicesView(std::vector<Invoice> invoices = {}, InvoicesViewOptions opts = {})
@@ -162,6 +192,7 @@ public:
     }
 
     void set_invoices(std::vector<Invoice> invoices) {
+        invoice_menu->menu.close();
         grid().clear();
         totals->dirty = true;
         grid().children.reserve(invoices.size());
@@ -179,7 +210,8 @@ public:
         }
         grid().add(InvoiceCard(std::move(inv), {
             .toggle_on_click = options.toggle_on_click,
-            .on_click = std::move(callback)
+            .on_click = std::move(callback),
+            .context_menu = invoice_menu.get()
             }));
     }
 
@@ -225,6 +257,7 @@ public:
 
         VerticalList layout({ .gap = 12.0f, .align = Align::Stretch }, header, divider, scroll);
         layout.render(bounds);
+        invoice_menu->render();
     }
 
 private:
@@ -377,12 +410,23 @@ int main(int argc, char** argv) {
     auto starting_tab = IconedText(Lucide::gauge, "Dashboard");
     TabsList tabs({
         .initial_tabs = { starting_tab },
-        .available_tabs = {
+        .context_menu = {
             starting_tab,
             IconedText(Lucide::users, "Customers"),
             IconedText(Lucide::briefcase_business, "Services"),
             IconedText(Lucide::file_text, "Documents"),
-            IconedText(Lucide::receipt_text, "Invoices")
+            IconedText(Lucide::receipt_text, "Invoices"),
+            ContextMenuFolder(IconedText(Lucide::folder, "Reports"), {
+                IconedText(Lucide::chart_line, "Revenue"),
+                IconedText(Lucide::chart_pie, "Sales by service"),
+                ContextMenuFolder(IconedText(Lucide::folder, "Billing"), {
+                    IconedText(Lucide::file_chart_column, "Monthly invoice totals"),
+                    IconedText(Lucide::calendar_days, "Overdue invoices"),
+                    IconedText(Lucide::chart_column, "Payments by customer")
+                })
+            }),
+            ContextMenuSeparator{},
+            ContextMenuItem(IconedText(Lucide::log_out, "Logout", { .color = Rgba{ 220, 82, 82 } }), logout)
         },
         .closable = true,
         .addable = true,
@@ -390,6 +434,8 @@ int main(int argc, char** argv) {
             tab_view.show(tab_name);
         },
         });
+
+    tabs.options.context_menu.max_height = 336.0f;
 
     app.add_state("login_state",
         Window({ .mode = WindowMode::Card, .width = 280.0f },

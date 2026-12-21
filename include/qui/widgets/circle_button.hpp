@@ -17,11 +17,11 @@ namespace qui {
 
     struct CircleButton : Component {
         Rgba color = { 200, 200, 200, 100 };
-        float radius = 12.0f;
+        float radius = 18.0f;
         callback_t on_click;
 
         CircleButton() = default;
-        CircleButton(Rgba color, float radius = 12.0f, callback_t on_click = {})
+        CircleButton(Rgba color, float radius = 18.0f, callback_t on_click = {})
             : color(color), radius(radius), on_click(std::move(on_click)) {
         }
 
@@ -40,7 +40,7 @@ namespace qui {
                 std::round((bounds.y + bounds.height * 0.5f) * fb) / fb
             };
             const float half = std::min(bounds.width, bounds.height) * 0.5f;
-            const float outer = std::min(r + 1.0f, std::max(0.0f, half - 0.25f / fb));
+            const float outer = std::min(r + 1.0f, std::max(0.0f, half));
             const float inner_r = std::max(0.0f, outer - 1.0f);
 
             const Vector2 mouse = GetMousePosition();

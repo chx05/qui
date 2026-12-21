@@ -56,6 +56,7 @@ namespace qui {
         g_ctx.popup_active_last_frame = g_ctx.popup_active_this_frame;
         g_ctx.popup_active_this_frame = false;
         g_ctx.bypass_popup_block = false;
+        g_ctx.overlay_bounds = {};
         g_ctx.input_order.clear();
         g_ctx.deferred_overlays.clear();
     }

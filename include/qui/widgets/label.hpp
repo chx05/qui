@@ -72,7 +72,7 @@ namespace qui {
             const float base_pt = f ? f->pt_size : g_ctx.default_font_size;
             const float font_size = base_pt * scale;
             const Vector2 icon_sz = detail::measure_icon_glyph(icon, base_pt, g_ctx.icon_font_weight, scale);
-            const Rgba base_col = color_override ? *color_override : g_style.color(profile_to_color_slot(options.profile));
+            const Rgba base_col = color_override ? *color_override : options.color.value_or(g_style.color(profile_to_color_slot(options.profile)));
             const Color col = apply_content_alpha(base_col.with_alpha(alpha_mul).to_color());
 
             if (content.empty() || !f) {
@@ -134,7 +134,7 @@ namespace qui {
 
         bool has_default_profile() const {
             return std::visit([](const auto& item) {
-                return item.options.profile == Profile::Text;
+                return !item.options.color && item.options.profile == Profile::Text;
                 }, value);
         }
 

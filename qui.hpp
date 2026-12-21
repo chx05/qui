@@ -25,6 +25,8 @@
 #include "include/qui/widgets/card.hpp"
 #include "include/qui/widgets/check_box.hpp"
 #include "include/qui/widgets/circle_button.hpp"
+#include "include/qui/widgets/context_menu.hpp"
+#include "include/qui/widgets/context_menu_entry.hpp"
 #include "include/qui/widgets/divider.hpp"
 #include "include/qui/widgets/icon.hpp"
 #include "include/qui/widgets/label.hpp"

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -22,6 +23,7 @@ namespace qui {
         bool bold = false;
         bool wrap = false;
         bool expand_x = false;
+        std::optional<Rgba> color;
     };
 
     struct Text : Component {
@@ -61,7 +63,7 @@ namespace qui {
             const detail::UiFont* f = resolve_font(default_size, default_bold);
             if (!f) return;
             const float font_size = f->pt_size * scale;
-            const Rgba base_col = color_override ? *color_override : g_style.color(profile_to_color_slot(options.profile));
+            const Rgba base_col = color_override ? *color_override : options.color.value_or(g_style.color(profile_to_color_slot(options.profile)));
             const Color col = apply_content_alpha(base_col.with_alpha(alpha_mul).to_color());
 
             if (!options.wrap) {

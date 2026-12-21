@@ -184,6 +184,7 @@ namespace qui {
                 maximized ? BLANK : Color{ 255, 255, 255, 24 }
             );
 
+            g_ctx.overlay_bounds = win_rect;
             render(win_rect);
 
             handle_input_tab_navigation();
