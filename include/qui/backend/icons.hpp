@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace qui::detail {
 
@@ -16,6 +17,7 @@ namespace qui::detail {
             unload_ui_font(kv.second);
         }
         g_bk.icon_glyph_cache.clear();
+        g_bk.pending_icon_font_path.clear();
         g_bk.icon_font_data.clear();
     }
 
@@ -36,7 +38,12 @@ namespace qui::detail {
     }
 
     inline const UiFont* get_icon_glyph(uint32_t codepoint, float pt_size, float weight = 0.0f) {
-        if (g_bk.icon_font_data.empty() || codepoint == 0) return nullptr;
+        if (codepoint == 0) return nullptr;
+        if (!g_bk.pending_icon_font_path.empty()) {
+            const auto path = std::exchange(g_bk.pending_icon_font_path, {});
+            load_icon_font_source(path.c_str());
+        }
+        if (g_bk.icon_font_data.empty()) return nullptr;
 
         const float fb = get_fb_scale();
         const int px_size = std::max(8, static_cast<int>(roundf(pt_size * fb)));

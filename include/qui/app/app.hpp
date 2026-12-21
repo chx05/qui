@@ -87,12 +87,12 @@ namespace qui {
 
             dpi_scale = detail::get_ui_scale() * options.dpi_scale_mul;
             font_regular = detail::load_ui_font(options.regular_font_path.c_str(), 16.0f * dpi_scale, options.regular_font_weight);
-            font_super_regular = detail::load_ui_font(options.regular_font_path.c_str(), 20.0f * dpi_scale);
-            font_regular_bold = detail::load_ui_font(options.bold_font_path.c_str(), 16.0f * dpi_scale);
-            font_super_regular_bold = detail::load_ui_font(options.bold_font_path.c_str(), 20.0f * dpi_scale);
-            font_title = detail::load_ui_font(options.bold_font_path.c_str(), 24.0f * dpi_scale);
-            font_super_title = detail::load_ui_font(options.bold_font_path.c_str(), 28.0f * dpi_scale);
-            detail::load_icon_font_source(options.icon_font_path.c_str());
+            font_super_regular = detail::defer_ui_font(options.regular_font_path, 20.0f * dpi_scale);
+            font_regular_bold = detail::defer_ui_font(options.bold_font_path, 16.0f * dpi_scale);
+            font_super_regular_bold = detail::defer_ui_font(options.bold_font_path, 20.0f * dpi_scale);
+            font_title = detail::defer_ui_font(options.bold_font_path, 24.0f * dpi_scale);
+            font_super_title = detail::defer_ui_font(options.bold_font_path, 28.0f * dpi_scale);
+            detail::g_bk.pending_icon_font_path = options.icon_font_path;
 
             apply_theme(colors, dpi_scale);
             g_ctx.dpi_scale = dpi_scale;
@@ -123,7 +123,6 @@ namespace qui {
             detail::unload_ui_font(font_super_regular_bold);
             detail::unload_ui_font(font_title);
             detail::unload_ui_font(font_super_title);
-            detail::unload_icon_font_source();
             detail::shutdown();
             CloseWindow();
         }

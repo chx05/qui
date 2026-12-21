@@ -13,14 +13,18 @@
 namespace qui::detail {
 
 #ifdef _WIN32
-    inline void ensure_win32_dib(int w, int h) {
-        if (g_bk.dib_bmp && g_bk.dib_w == w && g_bk.dib_h == h) return;
+    inline void release_win32_dib() {
         if (g_bk.dib_bmp) {
             SelectObject(g_bk.mem_dc, g_bk.old_bmp);
             DeleteObject(g_bk.dib_bmp);
             g_bk.dib_bmp = nullptr;
             g_bk.dib_bits = nullptr;
         }
+    }
+
+    inline void ensure_win32_dib(int w, int h) {
+        if (g_bk.dib_bmp && g_bk.dib_w == w && g_bk.dib_h == h) return;
+        release_win32_dib();
         if (!g_bk.mem_dc) g_bk.mem_dc = CreateCompatibleDC(nullptr);
 
         BITMAPINFO bmi = {};
@@ -44,6 +48,16 @@ namespace qui::detail {
         f = {};
     }
 
+    inline HRGN interior_region(const FrameKey& k) {
+        const int left = std::max(0, int(ceilf(k.x)) + 2);
+        const int top = std::max(0, int(ceilf(k.y)) + 2);
+        const int right = std::min(k.width, int(floorf(k.x + k.w)) - 2);
+        const int bottom = std::min(k.height, int(floorf(k.y + k.h)) - 2);
+        if (left >= right || top >= bottom) return nullptr;
+        const int diameter = std::max(1, int(ceilf(2 * k.radius)) - 4);
+        return CreateRoundRectRgn(left, top, right, bottom, diameter, diameter);
+    }
+
     inline void prepare_floating_frame(Rectangle box, bool maximized, bool pop) {
         auto& f = g_bk.frame;
         if (maximized && !pop) {
@@ -60,9 +74,21 @@ namespace qui::detail {
             ColorToInt(g_style.color(ColorSlot::Border).to_color()),
             ColorToInt(sh.effective_color().to_color())
         };
+        // Keep the full overlay over the newly exposed OpenGL window until
+        // EndDrawing has swapped a real frame into its front buffer.
+        const bool reveal = f.interior_hidden && !pop && key == f.key;
         f.capture = pop || !f.current || !(key == f.key);
         f.animating = pop;
         f.key = key;
+        if (reveal) {
+            if (HRGN region = interior_region(key)) {
+                if (SetWindowRgn(g_bk.glfw_hwnd, region, FALSE)) {
+                    f.interior_hidden = false;
+                    f.capture = false;
+                }
+                else DeleteObject(region);
+            }
+        }
     }
 
     inline void position_floating_frame() {
@@ -113,18 +139,14 @@ namespace qui::detail {
 
         // During the short pop transition the entire surface is translucent.
         // Leave the native window in place with an empty region until it ends.
-        const int left = std::max(0, int(ceilf(k.x)) + 2);
-        const int top = std::max(0, int(ceilf(k.y)) + 2);
-        const int right = std::min(k.width, int(floorf(k.x + k.w)) - 2);
-        const int bottom = std::min(k.height, int(floorf(k.y + k.h)) - 2);
-        if (left >= right || top >= bottom) return false;
-        const int diameter = std::max(1, int(ceilf(2 * k.radius)) - 4);
-        HRGN region = f.animating ? CreateRectRgn(0, 0, 0, 0) :
-            CreateRoundRectRgn(left, top, right, bottom, diameter, diameter);
-        if (!region) return false;
-        if (!f.animating && !cut_out_interior(region, k)) {
-            DeleteObject(region);
-            return false;
+        HRGN region = nullptr;
+        if (!f.animating || !f.interior_hidden) {
+            region = f.animating ? CreateRectRgn(0, 0, 0, 0) : interior_region(k);
+            if (!region) return false;
+            if (!f.animating && !cut_out_interior(region, k)) {
+                DeleteObject(region);
+                return false;
+            }
         }
 
         POINT dst = {}, src = {};
@@ -132,12 +154,13 @@ namespace qui::detail {
         SIZE size = { k.width, k.height };
         BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
         if (!UpdateLayeredWindow(f.overlay, nullptr, &dst, &size, g_bk.mem_dc, &src,
-            0, &blend, ULW_ALPHA) || !SetWindowRgn(owner, region, TRUE)) {
-            DeleteObject(region);
+            0, &blend, ULW_ALPHA) || (region && !SetWindowRgn(owner, region, TRUE))) {
+            if (region) DeleteObject(region);
             return false;
         }
         // The system owns region after a successful SetWindowRgn.
         f.clipped = true;
+        f.interior_hidden = f.animating;
         f.position = dst;
         f.current = !f.animating;
         if (!IsWindowVisible(f.overlay)) ShowWindow(f.overlay, SW_SHOWNOACTIVATE);

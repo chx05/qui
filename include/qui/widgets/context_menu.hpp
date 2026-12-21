@@ -10,6 +10,7 @@
 #include "../core/input.hpp"
 #include "../core/style.hpp"
 #include "../core/types.hpp"
+#include "../backend/dpi.hpp"
 #include "context_menu_entry.hpp"
 
 #include <algorithm>
@@ -137,6 +138,9 @@ namespace qui {
             bool last;
             float expansion = 0.0f;
             float branch_end = 0.0f;
+            float branch_clip = std::numeric_limits<float>::max();
+            float branch_x = 0.0f;
+            float branch_y = 0.0f;
             float clip_end = std::numeric_limits<float>::max();
         };
 
@@ -209,8 +213,14 @@ namespace qui {
                 const std::size_t index = view.rows.size();
                 if (index != 0) view.content_height += 3.0f * s;
                 const bool last = i + 1 == group.entries.size();
-                if (parent && last) view.rows[*parent].branch_end = view.content_height + size.height * 0.5f;
+                const float center_y = view.content_height + size.height * 0.5f;
+                const float parent_x = parent ? view.rows[*parent].x : 0.0f;
+                if (parent && last) view.rows[*parent].branch_end = center_y;
                 view.rows.push_back({ entry, key, x, view.content_height, size.height, last });
+                if (parent) {
+                    view.rows.back().branch_x = parent_x;
+                    if (last) view.rows.back().branch_y = center_y;
+                }
                 view.content_height += size.height;
                 width = std::max(width, x + size.width + (children ? 18.0f * s : 0.0f));
 
@@ -226,7 +236,7 @@ namespace qui {
                 Row& folder = view.rows[index];
                 folder.expansion = amount;
                 if (amount < 1.0f) {
-                    folder.branch_end = std::min(folder.branch_end, view.content_height);
+                    folder.branch_clip = std::min(folder.branch_clip, view.content_height);
                     for (std::size_t j = index + 1; j < view.rows.size(); ++j) {
                         auto& limit = view.rows[j].clip_end;
                         limit = std::min(limit, view.content_height);
@@ -357,27 +367,67 @@ namespace qui {
             return std::nullopt;
         }
 
+        static Rectangle intersect(Rectangle a, Rectangle b) {
+            const float x0 = std::max(a.x, b.x);
+            const float y0 = std::max(a.y, b.y);
+            const float x1 = std::min(a.x + a.width, b.x + b.width);
+            const float y1 = std::min(a.y + a.height, b.y + b.height);
+            return { x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0) };
+        }
+
         static void draw_tree(const View& view, const Row& row, Rectangle r, float alpha) {
             const float s = g_ctx.dpi_scale * view.scale;
+            const float fb = detail::get_fb_scale();
             const Color line = g_style.color(ColorSlot::TextDisabled).with_alpha(0.58f * alpha).to_color();
             const float inset = 14.0f * s;
+            const float t = std::max(1.0f, std::round(1.2f * s * fb)) / fb;
+            const float ht = t * 0.5f;
+            const float rad = std::max(2.0f / fb, std::round(4.0f * s * fb) / fb);
+            const float outer_r = rad + t;
+            const Rectangle clip = {
+                view.clip.x, view.clip.y, view.clip.width,
+                std::max(0.0f, view.visible_bottom(row) - view.clip.y)
+            };
+
             if (row.expansion > 0.0f) {
-                const float start = std::max(view.clip.y, r.y + r.height + s);
-                const float end = std::min(view.visible_bottom(row), view.screen_y(row.branch_end) - 4.0f * s);
+                const float stem_x0 = std::round((view.clip.x + row.x * view.scale + inset - ht) * fb) / fb;
+                const float branch_y0 = std::round((view.screen_y(row.branch_end) - ht) * fb) / fb;
+                const float y_join = branch_y0 + t - outer_r;
+                const float start = std::max(clip.y, r.y + r.height + s);
+                const float limit_y = row.branch_clip < std::numeric_limits<float>::max()
+                    ? std::min(clip.y + clip.height, view.screen_y(row.branch_clip))
+                    : clip.y + clip.height;
+                const float end = std::min(limit_y, y_join);
                 if (end > start) {
-                    detail::draw_sdf_line({ r.x + inset, start }, { r.x + inset, end }, 1.2f * s, line);
+                    const Rectangle stem_clip = intersect(clip, { stem_x0 - 1.0f, start, t + 2.0f, end - start });
+                    if (stem_clip.width > 0.0f && stem_clip.height > 0.0f) {
+                        detail::push_scissor(stem_clip);
+                        detail::draw_sdf_rect({ stem_x0, start, t, (end - start) + 2.0f * s }, 0.0f, line);
+                        detail::pop_scissor();
+                    }
                 }
             }
+
             if (row.x == 0.0f) return;
-            const float x = r.x - indent_step * s + inset;
-            const float y = r.y + r.height * 0.5f;
-            // Rounded elbow on the final child, short tees on preceding siblings.
-            if (row.last) {
-                const Vector2 bend = { x + 1.17f * s, y - 1.17f * s };
-                detail::draw_sdf_line({ x, y - 4.0f * s }, bend, 1.2f * s, line);
-                detail::draw_sdf_line(bend, { x + 4.0f * s, y }, 1.2f * s, line);
+            const float x0 = std::round((view.clip.x + row.branch_x * view.scale + inset - ht) * fb) / fb;
+            const float cy = row.last ? view.screen_y(row.branch_y) : (r.y + r.height * 0.5f);
+            const float y0 = std::round((cy - ht) * fb) / fb;
+            const float end_x = std::round((r.x - 2.0f * s) * fb) / fb;
+            if (!row.last) {
+                if (end_x > x0 + t) detail::draw_sdf_rect({ x0 + t, y0, end_x - (x0 + t), t }, 0.0f, line);
+                return;
             }
-            detail::draw_sdf_line({ x + (row.last ? 4.0f * s : 0.0f), y }, { r.x - 2.0f * s, y }, 1.2f * s, line);
+            if (end_x <= x0) return;
+            const float y1 = y0 + t;
+            const float y_join = y1 - outer_r;
+            const float elbow_w = std::max(2.0f * outer_r, (end_x - x0) + 2.0f * outer_r);
+            const Rectangle elbow_clip = intersect(clip, { x0 - 1.0f, y_join, (end_x - x0) + 1.0f, (y1 - y_join) + 1.0f });
+            if (elbow_clip.width > 0.0f && elbow_clip.height > 0.0f) {
+                detail::push_scissor(elbow_clip);
+                detail::draw_sdf_rect({ x0, y1 - 2.0f * outer_r, elbow_w, 2.0f * outer_r },
+                    outer_r, BLANK, t, line);
+                detail::pop_scissor();
+            }
         }
 
         static void draw_chevron(Rectangle r, float amount, float alpha, float s) {

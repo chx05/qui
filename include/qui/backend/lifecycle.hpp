@@ -72,12 +72,7 @@ namespace qui::detail {
             g_bk.layer_hwnd = nullptr;
             UnregisterClassW(L"ModernUIKitLayer", GetModuleHandleW(nullptr));
         }
-        if (g_bk.dib_bmp) {
-            SelectObject(g_bk.mem_dc, g_bk.old_bmp);
-            DeleteObject(g_bk.dib_bmp);
-            g_bk.dib_bmp = nullptr;
-            g_bk.dib_bits = nullptr;
-        }
+        release_win32_dib();
         if (g_bk.mem_dc) {
             DeleteDC(g_bk.mem_dc);
             g_bk.mem_dc = nullptr;

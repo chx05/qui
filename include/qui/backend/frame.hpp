@@ -12,11 +12,24 @@
 namespace qui::detail {
 
     inline void begin_ui_frame([[maybe_unused]] Rectangle box,
-        [[maybe_unused]] bool maximized, [[maybe_unused]] bool pop) {
+        [[maybe_unused]] bool maximized, bool pop) {
+        if (!pop && g_bk.pop_rt.id) {
+            UnloadRenderTexture(g_bk.pop_rt);
+            g_bk.pop_rt = {};
+        }
 #ifdef _WIN32
         if (!g_bk.layer_hwnd) {
             prepare_floating_frame(box, maximized, pop);
-            if (!g_bk.frame.capture) return;
+            if (!g_bk.frame.capture) {
+                // UpdateLayeredWindow copied the border. The direct path no
+                // longer needs either staging surface after the buffer swap.
+                if ((g_bk.frame.current || maximized) && g_bk.win_rt.id) {
+                    UnloadRenderTexture(g_bk.win_rt);
+                    g_bk.win_rt = {};
+                    release_win32_dib();
+                }
+                return;
+            }
         }
         const int rw = std::max(1, GetRenderWidth());
         const int rh = std::max(1, GetRenderHeight());

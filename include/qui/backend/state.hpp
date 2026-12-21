@@ -27,6 +27,7 @@ namespace qui::detail {
         bool animating = false;
         bool capture = false;
         bool clipped = false;
+        bool interior_hidden = false;
         POINT position = {};
     };
 #endif
@@ -53,6 +54,7 @@ namespace qui::detail {
         bool home_end_force_shift = false;
 
         std::vector<unsigned char> icon_font_data;
+        std::string pending_icon_font_path;
         std::string icon_font_ext = ".ttf";
         std::unordered_map<uint64_t, UiFont> icon_glyph_cache;
 

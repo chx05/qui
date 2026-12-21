@@ -64,6 +64,7 @@ namespace qui {
     inline void end_frame() {
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             g_ctx.active_item_id = 0;
+            g_ctx.dragging_window = false;
         }
         if (!IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
             g_ctx.active_right_item_id = 0;
@@ -94,7 +95,10 @@ namespace qui {
     }
 
     inline void handle_window_drag(Rectangle drag_bounds, bool maximized) {
-        if (maximized || drag_bounds.width <= 0.0f || drag_bounds.height <= 0.0f) return;
+        if (maximized || drag_bounds.width <= 0.0f || drag_bounds.height <= 0.0f) {
+            g_ctx.dragging_window = false;
+            return;
+        }
 
         if (!is_input_blocked() && !g_ctx.any_item_hovered && !g_ctx.any_item_active &&
             CheckCollisionPointRec(GetMousePosition(), drag_bounds) &&

@@ -65,6 +65,7 @@ namespace qui {
         }
 
         void render(Rectangle bounds) override {
+            suppress_drag_this_frame = false;
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
             const bool maximized = (options.mode == WindowMode::Panel) && detail::is_app_maximized();
@@ -120,6 +121,7 @@ namespace qui {
                     if (now - g_ctx.last_header_click_time <= 0.35) {
                         g_ctx.last_header_click_time = -10.0;
                         g_ctx.dragging_window = false;
+                        suppress_drag_this_frame = true;
                         if (maximized) detail::restore_app_window();
                         else detail::maximize_app_window();
                     }
@@ -189,7 +191,9 @@ namespace qui {
 
             handle_input_tab_navigation();
             const Rectangle drag_bounds = is_card ? win_rect : compute_header_bounds(win_rect, s);
-            handle_window_drag(drag_bounds, maximized);
+            const bool maximized_now = !is_card && detail::is_app_maximized();
+            handle_window_drag(drag_bounds, maximized || maximized_now || suppress_drag_this_frame);
+            suppress_drag_this_frame = false;
 
             if (modal) modal->render_overlay(win_rect);
 
@@ -219,6 +223,7 @@ namespace qui {
 
     private:
         callback_t on_close_requested;
+        bool suppress_drag_this_frame = false;
 
         float resolve_topbar_gap(float s) const {
             if (options.topbar_gap >= 0.0f) return options.topbar_gap * s;
