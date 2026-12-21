@@ -41,6 +41,12 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="demo\invoice_card.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="demo\invoices_view.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\app\app.hpp">
       <Filter>Header Files\app</Filter>
     </ClInclude>
@@ -164,6 +170,9 @@
     <ClInclude Include="include\qui\widgets\circle_button.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\widgets\combo_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\widgets\context_menu.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
@@ -189,6 +198,9 @@
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\page_header.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\search_box.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\tab_view.hpp">

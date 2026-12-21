@@ -128,6 +128,17 @@ namespace qui {
 
     inline Style& get_style() { return g_style; }
 
+    namespace detail {
+        inline Rgba animate_frame_background(float& hover_anim, float& active_anim,
+            bool hovered, bool active, float dt) {
+            dt = std::min(dt, 0.05f);
+            hover_anim = lerp_f(hover_anim, hovered ? 1.0f : 0.0f, dt * 12.0f);
+            active_anim = lerp_f(active_anim, active ? 1.0f : 0.0f, dt * 14.0f);
+            const Rgba bg = Rgba::lerp(g_style.color(ColorSlot::FrameBg), g_style.color(ColorSlot::FrameBgHovered), hover_anim);
+            return Rgba::lerp(bg, g_style.color(ColorSlot::FrameBgActive), active_anim);
+        }
+    }
+
     inline void push_style_color(ColorSlot slot, Rgba color) {
         g_color_stack.push_back({ slot, g_style.color(slot) });
         g_style.color(slot) = color;

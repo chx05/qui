@@ -18,6 +18,7 @@ namespace qui {
         Align align = Align::Start;
         bool expand_x = false;
         bool expand_y = false;
+        float padding_x = -1.0f; // Overrides padding on the horizontal axis when set.
     };
 
     struct VerticalList : Component {
@@ -49,8 +50,9 @@ namespace qui {
         LayoutSize measure(float available_w, float available_h) override {
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
+            const float pad_x = options.padding_x >= 0.0f ? options.padding_x * s : pad;
             const float gap = options.gap * s;
-            const float inner_w = std::max(0.0f, available_w - pad * 2.0f);
+            const float inner_w = std::max(0.0f, available_w - pad_x * 2.0f);
             const float inner_h = std::max(0.0f, available_h - pad * 2.0f);
 
             float max_w = 0.0f;
@@ -66,16 +68,17 @@ namespace qui {
             }
             if (count > 1) total_h += gap * static_cast<float>(count - 1);
 
-            return { max_w + pad * 2.0f, total_h + pad * 2.0f };
+            return { max_w + pad_x * 2.0f, total_h + pad * 2.0f };
         }
 
         void render(Rectangle bounds) override {
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
+            const float pad_x = options.padding_x >= 0.0f ? options.padding_x * s : pad;
             const float gap = options.gap * s;
-            const float inner_x = bounds.x + pad;
+            const float inner_x = bounds.x + pad_x;
             const float inner_y = bounds.y + pad;
-            const float inner_w = std::max(0.0f, bounds.width - pad * 2.0f);
+            const float inner_w = std::max(0.0f, bounds.width - pad_x * 2.0f);
             const float inner_h = std::max(0.0f, bounds.height - pad * 2.0f);
 
             std::vector<LayoutSize> sizes;
@@ -153,8 +156,9 @@ namespace qui {
         LayoutSize measure(float available_w, float available_h) override {
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
+            const float pad_x = options.padding_x >= 0.0f ? options.padding_x * s : pad;
             const float gap = options.gap * s;
-            const float inner_w = std::max(0.0f, available_w - pad * 2.0f);
+            const float inner_w = std::max(0.0f, available_w - pad_x * 2.0f);
             const float inner_h = std::max(0.0f, available_h - pad * 2.0f);
 
             float total_w = 0.0f;
@@ -170,16 +174,17 @@ namespace qui {
             }
             if (count > 1) total_w += gap * static_cast<float>(count - 1);
 
-            return { total_w + pad * 2.0f, max_h + pad * 2.0f };
+            return { total_w + pad_x * 2.0f, max_h + pad * 2.0f };
         }
 
         void render(Rectangle bounds) override {
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
+            const float pad_x = options.padding_x >= 0.0f ? options.padding_x * s : pad;
             const float gap = options.gap * s;
-            const float inner_x = bounds.x + pad;
+            const float inner_x = bounds.x + pad_x;
             const float inner_y = bounds.y + pad;
-            const float inner_w = std::max(0.0f, bounds.width - pad * 2.0f);
+            const float inner_w = std::max(0.0f, bounds.width - pad_x * 2.0f);
             const float inner_h = std::max(0.0f, bounds.height - pad * 2.0f);
 
             std::vector<LayoutSize> sizes;

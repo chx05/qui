@@ -11,6 +11,7 @@
 #include "../core/style.hpp"
 #include "../core/types.hpp"
 #include "detail/text_edit.hpp"
+#include "icon.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +35,7 @@ namespace qui {
         float width = 0.0f;
         callback_t on_submit;
         callback_t on_change;
+        icon_codepoint_t leading_icon = 0;
     };
 
     struct TextBox : Component {
@@ -79,6 +81,11 @@ namespace qui {
         }
 
         void render(Rectangle bounds) override {
+            render_input(bounds);
+        }
+
+    protected:
+        bool render_input(Rectangle bounds) {
             g_ctx.input_order.push_back(id);
 
             float font_size = 16.0f;
@@ -160,8 +167,9 @@ namespace qui {
                 return best_byte;
                 };
 
-            const float pad_x = g_style.frame_padding.x;
-            const float text_area_w = std::max(10.0f, bounds.width - pad_x * 2.0f);
+            const float icon_space = options.leading_icon ? font_size + 8.0f * g_ctx.dpi_scale : 0.0f;
+            const float pad_x = g_style.frame_padding.x + icon_space;
+            const float text_area_w = std::max(1.0f, bounds.width - pad_x - g_style.frame_padding.x);
 
             if (focused && (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || (dragging && IsMouseButtonDown(MOUSE_BUTTON_LEFT)))) {
                 const float local_x = (GetMousePosition().x - (bounds.x + pad_x)) + scroll_x;
@@ -185,18 +193,19 @@ namespace qui {
             scroll_x = std::clamp(scroll_x, 0.0f, std::max(0.0f, total_w - text_area_w + 2.0f));
 
             const float dt = std::min(GetFrameTime(), 0.05f);
-            hover_anim += ((hovered ? 1.0f : 0.0f) - hover_anim) * std::clamp(dt * 12.0f, 0.0f, 1.0f);
-            focus_anim += ((focused ? 1.0f : 0.0f) - focus_anim) * std::clamp(dt * 14.0f, 0.0f, 1.0f);
             blink_timer += dt;
             if (blink_timer > 1.06f) blink_timer -= 1.06f;
 
-            Rgba bg = Rgba::lerp(g_style.color(ColorSlot::FrameBg), g_style.color(ColorSlot::FrameBgHovered), hover_anim);
-            bg = Rgba::lerp(bg, g_style.color(ColorSlot::FrameBgActive), focus_anim);
+            const Rgba bg = detail::animate_frame_background(hover_anim, focus_anim, hovered, focused, dt);
             const Rgba border = Rgba::lerp(g_style.color(ColorSlot::Border), g_style.color(ColorSlot::Button), focus_anim * 0.85f);
 
             detail::draw_sdf_rect(bounds, g_style.frame_rounding, apply_content_alpha(bg.to_color()),
                 g_style.frame_border_size, apply_content_alpha(border.to_color()));
 
+            if (options.leading_icon) {
+                Icon(options.leading_icon, { .profile = Profile::TextDisabled }).render(
+                    { bounds.x + g_style.frame_padding.x, bounds.y, font_size, bounds.height });
+            }
             detail::push_scissor({ bounds.x + pad_x, bounds.y, text_area_w, bounds.height });
             const float text_y = bounds.y + (bounds.height - font_size) * 0.5f;
 
@@ -227,6 +236,7 @@ namespace qui {
 
             if (edit.text_changed && on_change) on_change();
             if (edit.submitted && on_submit) on_submit();
+            return edit.submitted;
         }
     };
 

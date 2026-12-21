@@ -11,16 +11,20 @@ namespace {
     Vector2 mouse;
     float wheel;
     Rectangle panel, thumb;
+    Color panel_color;
     int clip_depth;
 }
 
 namespace qui::detail {
     inline void skip_draw() {}
-    inline void record_rect(Rectangle r, float, Color, float = 0, Color = {}, float = 0,
+    inline void record_rect(Rectangle r, float, Color color, float = 0, Color = {}, float = 0,
         Vector2 = {}, Color = {}, Color = {}) {
         if (clip_depth) return;
         if (r.width == g_style.scrollbar_size) thumb = r;
-        else panel = r;
+        else {
+            panel = r;
+            panel_color = color;
+        }
     }
 
     inline void clip(Rectangle) { ++clip_depth; }
@@ -41,6 +45,7 @@ namespace qui::detail {
 #define push_scissor clip
 #define pop_scissor unclip
 #include <qui/widgets/tabs_list.hpp>
+#include <qui/widgets/combo_box.hpp>
 
 using namespace qui;
 
@@ -188,6 +193,33 @@ static void test_commands() {
     assert(!menu.is_open() && tabs.tabs.size() == 1 && tabs.active_tab_title() == "Monthly");
 }
 
+static void test_combo_box() {
+    std::size_t selected = 0;
+    ComboBox combo({ "Base", "Other" }, { .on_select = [&](std::size_t index) { selected = index; } });
+    const Rectangle field{ 10, 10, 157, 32 };
+    auto click = [&](Vector2 p) {
+        frame(combo, field, p, Event::Press);
+        frame(combo, field, p, Event::Release);
+    };
+    assert(combo.selected_item()->text() == "Base");
+    frame(combo, field, {}, Event::None); // Let the previous popup release its input block.
+    push_style_color(ColorSlot::FrameBg, { 0, 0, 0 });
+    push_style_color(ColorSlot::FrameBgHovered, { 100, 0, 0 });
+    frame(combo, field, { 20, 20 }, Event::None);
+    assert(panel_color.r == 40); // At 30 Hz the input background moves 40% toward its target.
+    frame(combo, field, { 20, 20 }, Event::None);
+    assert(panel_color.r == 64);
+    frame(combo, field, {}, Event::None);
+    assert(panel_color.r == 38);
+    pop_style_color(2);
+    click({ 20, 20 });
+    assert(g_ctx.popup_active_this_frame);
+    click({ 40, 95 });
+    assert(selected == 1 && combo.selected_index() == 1 && combo.selected_item()->text() == "Other");
+    combo.select(2);
+    assert(combo.selected_index() == 1);
+}
+
 int main() {
     const Rgba red{ 210, 64, 64 };
     assert(!Label(Text("Red", { .color = red })).has_default_profile());
@@ -252,4 +284,5 @@ int main() {
     test_folders();
     test_scroll();
     test_commands();
+    test_combo_box();
 }

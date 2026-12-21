@@ -142,6 +142,8 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="demo\invoice_card.hpp" />
+    <ClInclude Include="demo\invoices_view.hpp" />
     <ClInclude Include="include\qui\app\app.hpp" />
     <ClInclude Include="include\qui\app\scene_transition.hpp" />
     <ClInclude Include="include\qui\app\traffic_lights.hpp" />
@@ -183,6 +185,7 @@
     <ClInclude Include="include\qui\widgets\card.hpp" />
     <ClInclude Include="include\qui\widgets\check_box.hpp" />
     <ClInclude Include="include\qui\widgets\circle_button.hpp" />
+    <ClInclude Include="include\qui\widgets\combo_box.hpp" />
     <ClInclude Include="include\qui\widgets\context_menu.hpp" />
     <ClInclude Include="include\qui\widgets\context_menu_entry.hpp" />
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp" />
@@ -192,6 +195,7 @@
     <ClInclude Include="include\qui\widgets\labeled_text_box.hpp" />
     <ClInclude Include="include\qui\widgets\notice_modal.hpp" />
     <ClInclude Include="include\qui\widgets\page_header.hpp" />
+    <ClInclude Include="include\qui\widgets\search_box.hpp" />
     <ClInclude Include="include\qui\widgets\tab_view.hpp" />
     <ClInclude Include="include\qui\widgets\tabs_list.hpp" />
     <ClInclude Include="include\qui\widgets\text.hpp" />
