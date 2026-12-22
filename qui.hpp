@@ -13,6 +13,7 @@
 #include "include/qui/core/theme.hpp"
 #include "include/qui/core/types.hpp"
 
+#include "include/qui/layout/aligned.hpp"
 #include "include/qui/layout/grid.hpp"
 #include "include/qui/layout/list.hpp"
 #include "include/qui/layout/scroll_view.hpp"
@@ -29,6 +30,7 @@
 #include "include/qui/widgets/context_menu.hpp"
 #include "include/qui/widgets/context_menu_entry.hpp"
 #include "include/qui/widgets/currency_box.hpp"
+#include "include/qui/widgets/date_time_box.hpp"
 #include "include/qui/widgets/divider.hpp"
 #include "include/qui/widgets/icon.hpp"
 #include "include/qui/widgets/label.hpp"

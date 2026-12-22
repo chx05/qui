@@ -87,6 +87,8 @@ namespace qui {
         }
 
     protected:
+        virtual bool show_error_border() const { return false; }
+
         bool render_input(Rectangle bounds) {
             return render_input(bounds, nullptr, false, options.validator);
         }
@@ -212,7 +214,8 @@ namespace qui {
             if (blink_timer > 1.06f) blink_timer -= 1.06f;
 
             const Rgba bg = detail::animate_frame_background(hover_anim, focus_anim, hovered, focused, dt);
-            const Rgba border = Rgba::lerp(g_style.color(ColorSlot::Border), g_style.color(ColorSlot::Button), focus_anim * 0.85f);
+            const Rgba border = show_error_border() ? g_style.color(ColorSlot::Error)
+                : Rgba::lerp(g_style.color(ColorSlot::Border), g_style.color(ColorSlot::Button), focus_anim * 0.85f);
 
             detail::draw_sdf_rect(bounds, g_style.frame_rounding, apply_content_alpha(bg.to_color()),
                 g_style.frame_border_size, apply_content_alpha(border.to_color()));

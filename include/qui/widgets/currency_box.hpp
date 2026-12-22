@@ -44,6 +44,8 @@ namespace qui {
             return format.accepts(text) && UnitBox::accepts(text);
         }
 
+        bool is_valid() const override { return value().has_value(); }
+
         std::optional<double> value() const {
             if (content.empty() || !accepts(content)) return std::nullopt;
             double result = 0;

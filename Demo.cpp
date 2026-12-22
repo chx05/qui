@@ -1,7 +1,7 @@
 #include "qui.hpp"
 #include "demo/invoices_view.hpp"
 
-#include <format>
+#include <chrono>
 #include <iterator>
 
 // Export from one translation unit in the executable. Define QUI_SYSTEM_GPU
@@ -20,6 +20,7 @@ using namespace demo;
 #ifdef _WIN32
 // Run Demo.exe --benchmark to time a scrolling invoice panel without the login UI.
 static int benchmark_invoices() {
+    using namespace std::chrono;
     if (!IsWindowReady() || !g_ctx.fonts.regular) return 1;
     detail::center_window_on_current_monitor(1500, 900);
     std::printf("Renderer %s, %dx%d, scale %.2f\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
@@ -31,7 +32,8 @@ static int benchmark_invoices() {
         for (int i = 0; i < count; ++i) {
             data.push_back({ "INV-" + std::to_string(1042 + i),
                 i % 4 ? "Mobile App UI Kit" : "Web Application Development", 1450.0,
-                i % 3 ? InvoiceStatus::Unpaid : InvoiceStatus::Paid, "$", "Alex Morgan", "12/05/2026 10:30" });
+                i % 3 ? InvoiceStatus::Unpaid : InvoiceStatus::Paid, "$", "Alex Morgan",
+                sys_days{ 2026y/May/12 } + 10h + 30min });
         }
         InvoicesView view(std::move(data));
         Window panel({ .mode = WindowMode::Panel, .topbar_height = 60.0f }, view);
@@ -142,13 +144,14 @@ int main(int argc, char** argv) {
     };
     std::vector<Invoice> invoices_data;
     for (int i = 0; i < 100; ++i) {
+        using namespace std::chrono;
         invoices_data.push_back({
             .number = "INV-" + std::to_string(i),
             .service = services[i % std::size(services)],
             .price = static_cast<double>(i),
             .status = i % 8 ? InvoiceStatus::Paid : InvoiceStatus::Unpaid,
             .customer = customers[i % std::size(customers)],
-            .issued_at = std::format("{:02}/05/2026 {:02}:{:02}", 1 + i / 4, 9 + (i % 4) * 2, (i * 15) % 60)
+            .issued_at = sys_days{ 2026y/May/1 } + days{ i / 4 } + 9h + (i % 4) * (2h + 15min)
         });
     }
 

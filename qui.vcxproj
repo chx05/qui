@@ -175,6 +175,7 @@
     <ClInclude Include="include\qui\core\text_wrap.hpp" />
     <ClInclude Include="include\qui\core\theme.hpp" />
     <ClInclude Include="include\qui\core\types.hpp" />
+    <ClInclude Include="include\qui\layout\aligned.hpp" />
     <ClInclude Include="include\qui\layout\grid.hpp" />
     <ClInclude Include="include\qui\layout\list.hpp" />
     <ClInclude Include="include\qui\layout\scroll_view.hpp" />
@@ -190,6 +191,7 @@
     <ClInclude Include="include\qui\widgets\context_menu.hpp" />
     <ClInclude Include="include\qui\widgets\context_menu_entry.hpp" />
     <ClInclude Include="include\qui\widgets\currency_box.hpp" />
+    <ClInclude Include="include\qui\widgets\date_time_box.hpp" />
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp" />
     <ClInclude Include="include\qui\widgets\divider.hpp" />
     <ClInclude Include="include\qui\widgets\icon.hpp" />

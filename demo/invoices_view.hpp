@@ -53,7 +53,7 @@ inline bool matches_invoice(const Invoice& invoice, std::string_view query) {
     const std::string_view status = invoice.status_label();
     return (query.size() <= status.size() && std::equal(query.begin(), query.end(), status.begin(), equal))
         || contains(invoice.formatted_number()) || contains(invoice.service) || contains(invoice.currency)
-        || contains(invoice.customer) || contains(invoice.issued_at)
+        || contains(invoice.customer) || contains(invoice.formatted_issued_at())
         || contains(format_price(invoice.price, invoice.currency))
         || contains(std::format("{:.2f}", invoice.price)) || contains(std::format("{}", invoice.price));
 }
@@ -164,7 +164,8 @@ struct InvoicesView : Component {
 
     void handle_menu_action(Invoice& invoice, std::string_view key) {
         if (key == "number") SetClipboardText(invoice.number.c_str());
-        else if (key == "amount") SetClipboardText(format_price(invoice.price, invoice.currency).c_str());
+        else if (key == "customer") SetClipboardText(invoice.customer.c_str());
+        else if (key == "all") SetClipboardText(invoice.to_quoted_row().c_str());
         else if (key == "status") {
             invoice.status = invoice.status == InvoiceStatus::Paid ? InvoiceStatus::Unpaid : InvoiceStatus::Paid;
             dirty = true;
@@ -235,8 +236,7 @@ struct InvoicesView : Component {
 
     void render_dialogs(Rectangle parent) {
         if (editor) {
-            editor->render_overlay(parent, !pending_delete);
-            if (editor->apply_changes()) invalidate_invoices();
+            if (editor->render_overlay(parent, !pending_delete)) invalidate_invoices();
             if (!editor->modal.open) editor.reset();
         }
         if (pending_delete) {

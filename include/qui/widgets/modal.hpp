@@ -39,6 +39,7 @@ namespace qui {
         bool child_popup = false;
         int opened_frame = -1;
         float opacity = 0.0f;
+        callback_t on_escape;
 
         void show() {
             open = true;
@@ -85,7 +86,10 @@ namespace qui {
             child_popup = g_ctx.popup_active_this_frame;
             if (!child_popup && !blocked) {
                 handle_input_tab_navigation();
-                if (IsKeyPressed(KEY_ESCAPE)) close();
+                if (IsKeyPressed(KEY_ESCAPE)) {
+                    if (on_escape) on_escape();
+                    else close();
+                }
             }
             g_ctx.input_order.clear();
             g_ctx.content_alpha = previous_alpha;

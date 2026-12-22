@@ -3,6 +3,9 @@
 #include "../demo/invoices_view.hpp"
 
 #include <cassert>
+#include <chrono>
+#include <stdexcept>
+#include <string_view>
 
 void check_modules(qui::UiContext& context);
 
@@ -62,12 +65,75 @@ static void check_unit_boxes() {
     assert(!signed_amount.accepts("2.12") && signed_amount.set_value(2.5) && signed_amount.content == "2.5");
 }
 
+static void check_date_time_box() {
+    using namespace std::chrono;
+    using namespace qui;
+    const auto leap = sys_days{ 2024y/February/29 } + 23h + 59min + 42s;
+    DateTimeBox box;
+    assert(box.set_value(leap) && box.content == "2024-02-29 23:59" && box.value() == leap);
+    assert(!box.set_value(sys_seconds::min()) && box.value() == leap);
+    const sys_seconds first = sys_days{ 1y/January/1 };
+    const sys_seconds end = sys_days{ 10000y/January/1 };
+    DateTimeBox limits("yyyy-MM-ddThh:mm:ss");
+    assert(limits.set_value(first) && limits.content == "0001-01-01T00:00:00" && limits.value() == first);
+    assert(limits.set_value(end - 1s) && limits.content == "9999-12-31T23:59:59" && limits.value() == end - 1s);
+    assert(!limits.set_value(first - 1s) && !limits.set_value(end));
+    for (auto bad : { "2023-02-29 11:00", "1900-02-29 11:00", "2024-04-31 16:00",
+        "0000-01-01 10:00", "2026-00-01 11:11", "2026-12-00 11:11", "2026-13-01 11:11",
+        "2024-02-29 24:00", "2024-02-29 23:60", "2024/02/29 23:59", "2024-02-29 23:590" }) {
+        assert(!box.accepts(bad));
+        box.content = bad;
+        assert(!box.value());
+    }
+    box.content = "2024-02-29 23:";
+    assert(box.accepts(box.content) && !box.value());
+    assert(!box.accepts("2024-13") && !box.accepts("2023-02-29") && !box.accepts("2024-02-29 24"));
+    box.content = "2000-02-29 08:15";
+    assert(box.value() == sys_days{ 2000y/February/29 } + 8h + 15min + 42s);
+
+    DateTimeBox date("dd/MM/yyyy");
+    assert(date.set_value(leap) && date.content == "29/02/2024" && date.value() == leap);
+    assert(!date.accepts("31/04/2024"));
+    date.content = "01/03/2024";
+    assert(date.value() == leap + days{ 1 });
+    date.clear();
+    assert(!date.value());
+    for (char ch : std::string_view("29/02/2024")) {
+        assert(date.accepts(date.content + ch));
+        date.content += ch;
+    }
+    assert(date.value() == sys_days{ 2024y/February/29 });
+    DateTimeBox zoned("dd/MM/yyyy hh:mm:ss zzz");
+    assert(zoned.set_value(leap, 5h + 30min) && zoned.content == "01/03/2024 05:29:42 +05:30");
+    assert(zoned.value() == leap);
+    zoned.content = "29/02/2024 19:59:42 -04:00";
+    assert(zoned.value() == leap);
+    for (auto bad : { "29/02/2024 19:59:60 -04:00", "29/02/2024 19:59:42 +14:01",
+        "29/02/2024 19:59:42 -00:60", "29/02/2024 19:59:42  00:00" })
+        assert(!zoned.accepts(bad));
+    DateTimeBox restricted("yyyy-MM-dd", { .validator = [](std::string_view s) { return s.starts_with("2026"); } });
+    assert(!restricted.set_value(leap) && restricted.set_value(sys_days{ 2026y/May/1 }));
+    for (auto invalid : { "dd/MM/yy", "yyyy-MM-MM", "yyyy-MM-dd ss", "yyyy-MM-dd hh" }) {
+        try {
+            DateTimeBox malformed(invalid);
+            assert(false);
+        }
+        catch (const std::invalid_argument&) {}
+    }
+}
+
 static void check_invoices() {
     using namespace demo;
+    using namespace std::chrono;
     const Invoice first{ "INV-21", "Design", 1234.5, InvoiceStatus::Unpaid, "EUR",
-        "Giulia Rossi", "12/05/2026 10:30" };
+        "Giulia Rossi", sys_days{ 2026y/May/12 } + 10h + 30min + 5s };
+    assert(first.to_quoted_row() ==
+        R"("INV-21","Design","1234.50","Unpaid","EUR","Giulia Rossi","2026-05-12 10:30")");
+    const Invoice tricky{ "INV-\"2\"", "A\\B\nC\r\tD", 10.0, InvoiceStatus::Paid, "$", "O'Brien \"Jr\"" };
+    assert(tricky.to_quoted_row() ==
+        R"("INV-\"2\"","A\\B\nC\r\tD","10.00","Paid","$","O'Brien \"Jr\"","")");
     for (auto query : { "#inv-21", "DESIGN", "1234.50", "EUR1,234.50", "unpaid", "eur",
-        "rossi", "12/05/2026", "10:30" })
+        "rossi", "2026-05-12", "10:30" })
         assert(matches_invoice(first, query));
     assert(!matches_invoice(first, "Paid") && !matches_invoice(first, "0000"));
 
@@ -122,17 +188,30 @@ static void check_invoices() {
     assert(editor.customer.selected_index() == 1 && editor.service.selected_index() == 0);
     assert(editor.status.selected_item()->text() == "Paid");
     assert(editor.amount.unit.text() == "EUR" && editor.amount.content == "1234.50");
+    assert(editor.issued_at.content == "2026-05-12 10:30" && !editor.is_dirty() && !editor.apply_changes());
+    editor.amount.content = "1234.5";
+    assert(!editor.is_dirty());
+    editor.amount.clear();
+    assert(editor.is_dirty() && !editor.is_valid());
     editor.customer.select(0);
     editor.service.select(1);
     editor.status.select(0);
+    assert(!editor.apply_changes() && invoice.customer == first.customer && invoice.status == InvoiceStatus::Paid);
     editor.amount.content = "10.75";
+    editor.issued_at.content = "2026-02-29 12:00";
+    assert(!editor.apply_changes() && invoice.issued_at == first.issued_at && invoice.price == first.price);
+    editor.issued_at.set_value(first.issued_at);
     assert(editor.apply_changes());
+    assert(!editor.is_dirty());
     view.invalidate_invoices();
     assert(invoice.customer == "Luca Conti" && invoice.service == "Support");
     assert(invoice.number == first.number && invoice.price == 10.75 && invoice.currency == first.currency);
     assert(invoice.issued_at == first.issued_at && view.refresh().unpaid_total == 10.75);
-    editor.amount.clear();
-    assert(!editor.apply_changes() && invoice.price == 10.75);
+    editor.issued_at.content = "2027-01-02 12:00";
+    assert(editor.apply_changes() && invoice.issued_at == sys_days{ 2027y/January/2 } + 12h + 5s);
+    assert(invoice.issued_at >= first.issued_at && invoice.issued_at - years{ 2 } < first.issued_at + 2s);
+    view.invalidate_invoices();
+    assert(view.refresh().unpaid_count == 0 && view.cards.grid().children.empty());
     view.confirm_delete(invoice);
     assert(view.confirmation.modal.open && view.pending_delete == &invoice);
     view.delete_invoice(invoice);
@@ -151,6 +230,7 @@ int main() {
     check_modules(qui::g_ctx);
     check_search();
     check_unit_boxes();
+    check_date_time_box();
     check_invoices();
 
     qui::apply_theme({}, 1.5f);

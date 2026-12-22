@@ -1,38 +1,69 @@
 # Working on qui
 
-Header-only C++20 UI library built on raylib. `qui.hpp` is the public umbrella.
-`Demo.cpp` shows usage. Run the demo from the repository root so it finds the fonts.
+Header-only C++20 UI library built on raylib (`6.2.0` via NuGet `packages.config`, MSVC toolset `v145`, `qui.slnx`).
+`qui.hpp` is the public umbrella (44 headers: `core/`, `layout/`, `widgets/` excluding `detail/`, `app/`).
+`Demo.cpp` shows usage; run it from the repository root so it finds `Regular.ttf`, `Bold.ttf`, and `Lucide.ttf`.
+`Demo.cpp` exports `NvOptimusEnablement` unless `QUI_SYSTEM_GPU` is defined. On Windows, `Demo.exe --benchmark` times scrolling for 21 / 1000 / 10000 invoices (note: `x64` builds use `SubSystem=Windows` with `mainCRTStartup`; `Win32` uses `SubSystem=Console`).
 
-## Find the relevant code
+## Repository map
 
 Start with `rg -n 'struct TextBox\b' include/qui` or open the matching snake_case file.
-Paths below are relative to `include/qui/`.
+Paths under `core/`, `layout/`, `widgets/`, `app/`, and `backend/` are relative to `include/qui/` (61 headers total, all registered in `qui.vcxproj` and `qui.vcxproj.filters`).
 
-| Directory | Responsibility |
+| Directory | Headers and key symbols |
 | --- | --- |
-| `core/` | `component.hpp` defines ownership and layout contracts. `context.hpp` holds `g_ctx`. See `input.hpp` for focus and interaction, `style.hpp` and `theme.hpp` for appearance. |
-| `layout/` | Lists, grids, scrolling, spacers and split rows. |
-| `widgets/` | Controls and their options. `detail/` contains text editing and the tab dropdown. |
-| `app/` | App lifecycle, scene transitions, windows and traffic lights. |
-| `backend/` | `qui::detail` rendering, fonts, clipping, DPI and native input. `state.hpp` holds `g_bk`. Windows-specific helpers live in `win32/`. |
+| `core/` (10) | `color.hpp` (`Rgba`, `lerp_f`), `component.hpp` (`LayoutSize`, `Component`, `Child`, `make_child`), `context.hpp` (`FontSet`, `UiContext`, `g_ctx`, `push_font`/`pop_font`, `apply_content_alpha`), `format_price.hpp` (`format_price`), `id.hpp` (`hash_id`, `hash_id_with_seed`, `next_widget_id`), `input.hpp` (`is_input_blocked`, `is_rect_hovered`, `mark_item_interaction`, `item_behavior`, `begin_frame`/`end_frame`, `handle_input_tab_navigation`, `handle_window_drag`), `style.hpp` (`Shadow`, `Colors`, `ColorSlot`, `Profile`, `StyleVar`, `Style`, `g_style`, `push_style_color`/`pop_style_color`, `push_style_var`/`pop_style_var`, `detail::animate_frame_background`), `text_wrap.hpp` (`wrap_text_lines`), `theme.hpp` (`apply_theme`), `types.hpp` (aliases, `IconCode`, `to_icon_codepoint`, `TextSize`, `Transition`, `WindowMode`, `Align`). |
+| `layout/` (7) | `aligned.hpp` (`Aligned`, `AlignedOptions`), `grid.hpp` (`Grid`, `GridOptions` incl. `virtualize_rows`, `overscan`, `invalidate_layout()`), `list.hpp` (`ListOptions` incl. `padding_x`, `VerticalList`, `HorizontalList`), `scroll_view.hpp` (`ScrollView`, `ScrollViewOptions`), `scrollable_grid.hpp` (`ScrollableGrid`), `spacer.hpp` (`Spacer`, `Spacer::flex()`), `split_row.hpp` (`SplitRow`, `SplitRowOptions`). |
+| `widgets/` (23) | Display: `text.hpp` (`TextOptions`, `Text`, `BoldText`, `FpsText`), `icon.hpp` (`Icon`, `IconOptions`, `resolve_icon_pt_size`), `label.hpp` (`IconedText`, `label_variant_t`, `Label`), `badge.hpp` (`Badge`, `BadgeOptions`), `divider.hpp` (`Divider`, `DividerOptions`), `page_header.hpp` (`PageHeader`, `PageHeaderOptions`), `card.hpp` (`Card`, `CardOptions`, `draw_card_surface`). Controls: `button.hpp` (`Button`, `ButtonOptions`), `circle_button.hpp` (`CircleButton`), `check_box.hpp` (`CheckBox`), `combo_box.hpp` (`ComboBox`, `ComboBoxOptions`), `tabs_list.hpp` (`TabItemData`, `TabsOptions`, `TabsList`), `tab_view.hpp` (`TabView`). Inputs: `text_box.hpp` (`PASSWORD_HINT`, `TextBoxOptions`, `TextBox`), `labeled_text_box.hpp` (`LabeledTextBox`), `search_box.hpp` (`SearchBox`, `SearchBoxOptions`), `unit_box.hpp` (`UnitBox`), `currency_box.hpp` (`CurrencyBox`, `CurrencyBoxOptions`), `date_time_box.hpp` (`DateTimeFormat`, `DateTimeBox`). Overlays: `context_menu_entry.hpp` (`ContextMenuSelection`, `ContextMenuEntry`, `ContextMenuItem`, `ContextMenuSeparator`, `ContextMenuEntries`, `ContextMenuFolder`), `context_menu.hpp` (`ContextMenu`), `modal.hpp` (`draw_modal_surface`, `Modal`, `ConfirmModal`), `notice_modal.hpp` (`NoticeModal`). |
+| `widgets/detail/` (1) | `text_edit.hpp` (`detail::TextEdit`): UTF-8 cursor/word navigation, selection, clipboard, `replace()` validation before commit, newline paste rejection when a validator is set, Home/End/KP1/KP7. |
+| `app/` (4) | `app.hpp` (`AppOptions`, `App`: `add_state`, `swap_state`, `error_popup`, `request_close`, `run`), `scene_transition.hpp` (`SceneTransition`), `traffic_lights.hpp` (`TrafficLightAction`, `TrafficLights`), `window.hpp` (`WindowOptions`, `Window`: `render_frame`). |
+| `backend/` (13) | `raylib_api.hpp` (`NOMINMAX` + `raylib.h`), `state.hpp` (`FrameKey`, `FloatingFrame`, `BackendState`, `g_bk`), `ui_font.hpp` (`UiFont`), `dpi.hpp`, `fonts.hpp` (deferred font loading via `defer_ui_font`, `apply_font_weight`), `icons.hpp` (on-demand glyph cache from `LoadFileData`), `shaders.hpp` (GLSL 330 / ES 100 SDF rect & line), `shapes.hpp` (`draw_sdf_rect`, `draw_sdf_line`), `scissor.hpp` (`push_scissor`, `pop_scissor`, `current_scissor`, `is_point_in_scissor`), `frame.hpp` (`begin_ui_frame`/`end_ui_frame`, `begin_pop_pass`/`end_pop_pass`, `begin_ui_blend`/`end_ui_blend`), `input.hpp` (cursor, Win32 Home/End/NumLock), `lifecycle.hpp` (`init`/`shutdown`), `window.hpp` (platform window sizing/move/min/max/close). |
+| `backend/win32/` (3) | `api.hpp` (Win32 macro collision guards for raylib), `floating_frame.hpp` (direct GPU interior via `SetWindowRgn` + cached `WS_EX_LAYERED` border/shadow overlay when `layered_window = false`), `window.hpp` (`utf8_to_wide`, `cursor_for_raylib_id`, `layer_wnd_proc`). |
 
-Search `Lucide.hpp` for individual icons. Regenerate it from `Lucide.json` with
-`gen_icons_header.py` only when changing the icon set.
+Icons: on disk the generated header is `lucide.hpp` (`enum struct Lucide : uint16_t`, 2534 lines). Search it for individual icons. Regenerate from `Lucide.json` with `gen_icons_header.py` only when changing the icon set. Note: `qui.hpp`, `qui.vcxproj.filters`, and `gen_icons_header.py` spell it `Lucide.hpp`, while disk and `qui.vcxproj` spell it `lucide.hpp`.
 
-## Fields, dialogs and invoice demo
+## Frame, input, and overlay contracts
 
-- `widgets/text_box.hpp` handles layout, cursor and selection. `widgets/detail/text_edit.hpp` validates the proposed UTF-8 string before replacing text. Set `TextBoxOptions::validator` for custom rules.
-- `widgets/unit_box.hpp` takes a trailing `Label` and right-aligns the input. `widgets/currency_box.hpp` adds decimal and sign rules, `set_value()` and an optional numeric `value()`.
-- `widgets/modal.hpp` provides `Modal` and `ConfirmModal`. Render them after the page body and before deferred dropdowns. Pass a persistent component or a local layout borrowing persistent controls. `widgets/notice_modal.hpp` shares their surface drawing code.
-- Use `Profile::Neutral` in `ButtonOptions` for outlined actions such as Cancel. In a stretched form, wrap a fixed-width footer button in `VerticalList({ .align = Align::End }, done)` to keep it right-aligned.
-- In the repository root, `demo/invoice_card.hpp` defines the record and menu. `demo/invoices_view.hpp` owns the rows, routes menu actions and renders both dialogs. `demo/invoice_editor.hpp` builds the edit form. `Demo.cpp` supplies the customer and service lists.
-- `tests/smoke.cpp` covers validation and invoice totals. `tests/context_menu.cpp` simulates pointer, paste and Escape input for dropdowns and dialogs.
+- `Window::render_frame` order: `begin_frame()` → `begin_ui_frame` (and `begin_pop_pass` during transitions) → window SDF rect → `g_ctx.overlay_bounds = win_rect` → `render(win_rect)` → `handle_input_tab_navigation()` → `handle_window_drag()` → `NoticeModal::render_overlay()` → run & clear `g_ctx.deferred_overlays` → `end_ui_frame()` → `end_frame()`.
+- Popups and modals use `g_ctx.popup_active_last_frame`, `g_ctx.popup_active_this_frame`, and `g_ctx.bypass_popup_block`. `ContextMenu::render()` queues drawing in `g_ctx.deferred_overlays` (and runs item `on_click` commands *after* queueing so commands may safely replace the menu, e.g. Logout).
+- `Modal::render_overlay(parent, body, enabled)` draws inline immediately (unlike `NoticeModal`, which uses `g_ctx.deferred_overlays`), saves/restores `g_ctx.popup_active_last_frame` and `g_ctx.content_alpha`, and isolates `g_ctx.input_order` so Tab cycles only inside the modal and only its own dropdowns block its controls. An optional `Modal::on_escape` replaces the default Escape-to-close action when the modal owns keyboard input. Render modals after the page body and before deferred overlays. Pass a persistent component or a local layout borrowing persistent controls (`Modal` clears `scroll.content` right after rendering).
+- `NoticeModal` (`App::error_popup`) reuses `draw_modal_surface()` from `widgets/modal.hpp`.
+- `AppOptions::layered_window` defaults to `true` (hidden GLFW window + `ModernUIKitLayer` proxy updated via `glReadPixels`/`UpdateLayeredWindow` every frame). `Demo.cpp` sets `layered_window = false` to use `win32/floating_frame.hpp`.
+- `Component` copy constructor allocates a new `id`; move preserves `id`; copy assignment keeps `this->id`.
+- `Button`, `Card`, and `TabsList` move `on_click` / `on_right_click` / `on_select` out of `options` into top-level members during construction and clear the `options` fields.
+- `make_child` borrows lvalues and owns rvalues. Keep borrowed components alive.
+
+## Controls, demo, and tests
+
+- `TextBox` handles layout, selection, cursor, and `render_input()` overloads; `TextBoxOptions::validator` plugs into `detail::TextEdit::replace()`. `UnitBox` adds a trailing `Label unit`, right-aligns input, and exposes virtual `accepts(text)` for editing and `is_valid()` for the final value. `UnitBox::show_error_border()` uses the `TextBox` border hook to draw `ColorSlot::Error` on touched, invalid controls after blur. `CurrencyBox` and `DateTimeBox` validate parsed values. `CurrencyBox` inherits `UnitBox`, stores `CurrencyBoxOptions` in member `format` (not `options`), and provides `value()` (`std::optional<double>`) and `set_value()`.
+- `DateTimeBox` inherits `UnitBox`. Construct with a pattern (default `yyyy-MM-dd hh:mm`) and optional `TextBoxOptions`. `DateTimeFormat` supports reordered `yyyy`, `MM`, `dd`, optional 24-hour `hh:mm`, `ss`, and `zzz` (signed UTC offset up to ±14:00). Invalid patterns throw `std::invalid_argument`. `accepts()` allows drafts, `value()` returns `std::optional<std::chrono::sys_seconds>` only for complete valid input. `set_value(instant, offset = {})` preserves undisplayed seconds or time of day. Use an offset only with `zzz`. Setting `allow_empty` permits an empty date in `is_valid()` while `value()` remains empty.
+- `SearchBox` inherits `TextBox`: `content` is the live draft, `query()` is the committed filter updated by `update(now_seconds, submitted)` after `debounce_ms` or Enter (`require_enter`).
+- `ComboBox` and `TabsList` both embed `ContextMenu` (`open_below` inside `render()`, so harnesses must flush `g_ctx.deferred_overlays`). `ContextMenu` supports nested `ContextMenuFolder` trees, `ContextMenuSeparator`, custom `ContextMenuEntry` subclasses, scrolling (`max_height`), `animated`, and `take_selection()` (consume once after `render()`).
+- `ButtonOptions`: use `Profile::Neutral` for outlined secondary actions (e.g. Cancel), `Profile::Error` for destructive actions. In a stretched form, wrap a fixed-width footer button in `Aligned({ .align = Align::End }, done)` to keep it right-aligned.
+- `demo/invoice_card.hpp`: `InvoiceStatus`, `quote_field()` (backslash-escapes `\`, `"`, `\n`, `\r`, `\t` inside quotes), `Invoice` (incl. `to_quoted_row()` in struct definition order with 2-decimal `price`), `InvoiceMenu` (rebuilt in `show(Invoice&)` with `Copy` folder containing `Code` (`number`), `Customer` (`customer`), `All` (`all`), then `Mark as Paid/Unpaid`, `Modify`, `Delete`), `InvoiceCardOptions`, `InvoiceCard`, `DetailedInvoiceCard`. Status toggles via the menu, not `on_click()`. `Invoice::issued_at` is UTC `std::chrono::sys_seconds` with `Invoice::no_issue_date` (minimum) for missing dates. `formatted_issued_at()` supplies the default format for detailed cards, filters and quoted rows.
+- `demo/invoice_editor.hpp` keeps edits in the controls until Apply. `InvoiceEditor::is_dirty()` compares the draft with the borrowed invoice and the initially displayed numeric `initial_amount` to preserve extra price precision. `DateTimeBox issued_at` uses UTC and allows empty input for invoices with no issue date. The 320 px modal uses stacked `field()` rows and a `Footer` derived from `SplitRow` that checks dirty and valid states after input. Neutral Cancel and Escape close clean forms immediately or open `ConfirmModal discard` (Keep editing / Discard) over a disabled editor. Apply appears only for changed drafts, requires valid fields, and calls `apply_changes()`. `render_overlay()` reports a save once so `InvoicesView::render_dialogs()` can invalidate the grid and totals.
+- `demo/invoices_view.hpp`: `page_padding = 16.0f`, `invoice_masks[]` (`Base` / `Detailed`), `matches_invoice()` (prefix-matches status so `"paid"` does not match `"unpaid"`), `InvoiceTotals`, `InvoicesView`. Rows live in `std::list<Row>` for pointer stability; `context_menu` lives in `std::unique_ptr<InvoiceMenu>` so moving `InvoicesView` keeps card pointers valid. `Demo.cpp` supplies customer/service lists.
+- `tests/smoke.cpp`: search debounce/Enter, `UnitBox`/`CurrencyBox`/`TextEdit::replace`, `DateTimeBox` patterns, offsets, leap days and date limits, invoice matching/masks/editor/deletion, style push/pop, `TabsList::add_tab`, `SceneTransition` across 30/60/144/240 Hz.
+- `tests/modules.cpp`: isolated includes (`aligned.hpp`, `grid.hpp`, `spacer.hpp`, `text_edit.hpp`), `Aligned` placement, `make_child` ownership, UTF-8 word/char motion.
+- `tests/context_menu.cpp`: macro-mocked raylib + SDF/scissor hooks testing `ContextMenu` folders/scrolling/clamping/dismissal, `TabsList` commands/nested items, `ComboBox`, `InvoiceMenu`, `InvoiceEditor`/`ConfirmModal` (dropdown, paste, typing, Apply visibility/validation, Cancel, Escape, discard and delete confirmations), `UnitBox` error borders after blur, and `Profile::Neutral` button alphas.
+
+## Gotchas and known issues
+
+- `Card::draw_accent` is computed and `accent_pad` reserves 4 logical px on the left when `options.accent_profile` is set, but `draw_accent` is never drawn in `Card::render` / `draw_card_surface`.
+- `Grid` with `virtualize_rows = true` skips `render()`/input for offscreen rows and caches layout by count/scale/width/padding/gaps/cols; call `invalidate_layout()` after edits changing item size or order.
+- `ScrollableGrid` rewrites `opts.padding <= 0.0f` to `16.0f` (explicit `0.0f` padding is ignored).
+- `backend/fonts.hpp` loads only codepoints 32–126, 160–255, and `0x2022` (bullet); glyphs like `€` (`U+20AC`) are absent. `apply_font_weight()` is only invoked for `font_regular`, not deferred fonts.
+- `SearchBox::clear()` (inherited from `TextBox`) only clears `content`; `draft`/`applied` update on the next `update()` after `debounce_ms` (or Enter).
+- `NoticeModal` measures `message` with `FLT_MAX` and never clamps `modal_w` to `parent_rect.width`.
+- A few drawing/scroll constants (`text_box.hpp` caret/selection/margin, `tabs_list.hpp` wheel speed `40.0f` and min thumb `24.0f`) are not scaled by `g_ctx.dpi_scale`.
+- `tests/smoke.cpp` in `check_invoices()` still call `card.on_click()` / `detailed.on_click()`, which are now no-ops after status toggle moved to the context menu (assertions pass only because initial statuses already match).
+- `tests/check.ps1` does not syntax-check `demo/*.hpp` as standalone headers (only `include\qui\**\*.hpp` and `qui.hpp`).
+- `lucide.hpp` vs `Lucide.hpp` casing mismatch works on Windows NTFS but breaks on case-sensitive filesystems.
 
 ## Edit and verify
 
-- Include direct dependencies in each header. Keep definitions inline. Add public headers to `qui.hpp` and register new files in `qui.vcxproj` and its filters.
+- Include direct dependencies in each header. Keep definitions inline. Add public headers to `qui.hpp` and register new files in `qui.vcxproj` and `qui.vcxproj.filters`.
 - Maximize code reusability, this is intended to be a flexible, richful and simple-to-use library, and for the same reason avoid member privateness.
 - Make preferences/clarifying questions if any.
 - Keep this document updated with future code changes, be specific so the next agent will spend less tokens searching for stuff.
-- `make_child` borrows lvalues and owns rvalues. Keep borrowed components alive.
 - Restore NuGet packages from `packages.config`. In x64 Visual Studio Developer PowerShell, run `.\tests\check.ps1` for isolated headers and headless tests, then `msbuild qui.vcxproj /p:Platform=x64 /p:Configuration=Release` for the demo.

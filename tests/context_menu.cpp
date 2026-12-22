@@ -4,6 +4,7 @@
 #include <qui/widgets/label.hpp>
 
 #include <cassert>
+#include <chrono>
 #include <vector>
 
 namespace {
@@ -215,35 +216,50 @@ static void test_invoice_menu() {
         actions.menu.animated = false;
         assert(actions.target == &invoice && actions.menu.is_open());
     };
-    auto click = [&](float y) {
-        frame(actions.menu, bounds, { 30, y }, Event::Press);
-        frame(actions.menu, bounds, { 30, y }, Event::Release);
+    auto click_at = [&](float x, float y) {
+        frame(actions.menu, bounds, { x, y }, Event::Press);
+        frame(actions.menu, bounds, { x, y }, Event::Release);
         return actions.menu.take_selection();
     };
+    auto click = [&](float y) { return click_at(30, y); };
     open();
-    assert(!click(81) && actions.menu.is_open()); // Separator
-    auto choice = click(100);
+    assert(!click(30) && actions.menu.is_open()); // Expand Copy folder
+    auto choice = click_at(60, 61);
+    assert(choice && choice->key == "number" && choice->label.text() == "Code");
+    open();
+    assert(!click(30) && actions.menu.is_open());
+    choice = click_at(60, 92);
+    assert(choice && choice->key == "customer" && choice->label.text() == "Customer");
+    open();
+    assert(!click(30) && actions.menu.is_open());
+    choice = click_at(60, 123);
+    assert(choice && choice->key == "all" && choice->label.text() == "All");
+    open();
+    assert(!click(50) && actions.menu.is_open()); // Separator
+    choice = click(71);
     assert(choice && choice->key == "status" && choice->label.text() == "Mark as Paid");
     invoice.status = demo::InvoiceStatus::Paid;
     open();
-    choice = click(100);
+    choice = click(71);
     assert(choice && choice->key == "status" && choice->label.text() == "Mark as Unpaid");
     open();
-    choice = click(131);
+    choice = click(102);
     assert(choice && choice->key == "modify" && choice->label.text() == "Modify");
     open();
-    assert(!click(152) && actions.menu.is_open());
-    choice = click(171);
+    assert(!click(122) && actions.menu.is_open());
+    choice = click(143);
     assert(choice && choice->key == "delete" && choice->label.text() == "Delete");
 }
 
 static void test_invoice_dialogs() {
     using namespace demo;
+    using namespace std::chrono;
     struct Dialogs : InvoicesView {
         using InvoicesView::InvoicesView;
         void render(Rectangle bounds) override { render_dialogs(bounds); }
     };
-    Dialogs view({ { "INV-32", "Design", 10, InvoiceStatus::Unpaid, "$", "A", "Today" } },
+    const auto original = sys_days{ 2026y/May/12 } + 10h + 30min;
+    Dialogs view({ { "INV-32", "Design", 10, InvoiceStatus::Unpaid, "$", "A", original } },
         { .customers = { "A", "B" }, .services = { "Design", "Web" } });
     auto& invoice = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice;
     auto step = [&](Vector2 p = {}, Event e = Event::None) {
@@ -257,15 +273,26 @@ static void test_invoice_dialogs() {
     };
     view.handle_menu_action(invoice, "modify");
     settle();
-    assert(controls.size() == 5 && is_input_blocked());
-    const auto done = controls.back();
-    assert(done.width == 96 && done.x + done.width == controls[0].x + controls[0].width);
+    assert(controls.size() == 6 && is_input_blocked());
+    const auto cancel = controls.back();
+    assert(cancel.width == 96 && cancel.x == controls[0].x);
+    assert(view.editor->cancel.options.profile == Profile::Neutral && !view.editor->is_dirty());
+    click(cancel);
+    settle();
+    assert(!view.editor && !is_input_blocked());
+    view.handle_menu_action(invoice, "modify");
+    settle();
     click(controls[0]);
     settle();
     assert(view.editor->modal.child_popup);
     click({ panel.x + 12, panel.y + 39, 20, 20 });
     settle();
-    assert(invoice.customer == "B" && !view.editor->modal.child_popup);
+    assert(invoice.customer == "A" && !view.editor->modal.child_popup);
+    assert(view.editor->customer.selected_item()->text() == "B" && view.editor->is_dirty());
+    assert(controls.size() == 7 && controls[5].x == cancel.x);
+    const auto apply = controls.back();
+    assert(apply.width == 96 && apply.x + apply.width == controls[0].x + controls[0].width);
+    assert(apply.y == controls[5].y && !view.editor->apply.options.disabled);
 
     click(controls[3]);
     auto& amount = view.editor->amount;
@@ -280,14 +307,71 @@ static void test_invoice_dialogs() {
     paste = "8.25";
     step();
     paste = nullptr;
-    assert(invoice.price == 8.25 && view.refresh().unpaid_total == 8.25);
+    assert(amount.value() == 8.25 && invoice.price == 10 && view.refresh().unpaid_total == 10);
     amount.sel_anchor = 0;
     typed = "1x2..3a45";
     step();
-    assert(amount.content == "12.34" && invoice.price == 12.34);
-    click(controls.back()); // Done
+    assert(amount.content == "12.34" && invoice.price == 10);
+    click(controls[4]);
+    auto& issued = view.editor->issued_at;
+    assert(g_ctx.focused_input_id == issued.id);
+    issued.sel_anchor = 0;
+    issued.cursor = static_cast<int>(issued.content.size());
+    paste = "2026-02-29 12:34";
+    step();
+    paste = nullptr;
+    assert(issued.content == "2026-05-12 10:30" && issued.sel_anchor == 0 && issued.cursor == 16);
+    typed = "2024-02-29 12:";
+    step();
+    assert(view.editor->apply.options.disabled && invoice.issued_at == original);
+    assert(!issued.show_error_border());
+    click(apply);
+    assert(view.editor && !view.editor->modal.closing && issued.show_error_border());
+    assert(invoice.customer == "A" && invoice.price == 10);
+    click(controls[4]);
+    issued.cursor = issued.sel_anchor = static_cast<int>(issued.content.size());
+    typed = "34";
+    step();
+    assert(!view.editor->apply.options.disabled);
+    assert(issued.value() == sys_days{ 2024y/February/29 } + 12h + 34min);
+    issued.sel_anchor = 5;
+    issued.cursor = 7;
+    typed = "03";
+    step();
+    assert(issued.content == "2024-03-29 12:34" && invoice.issued_at == original);
+    click(cancel);
+    settle();
+    assert(view.editor->discard.modal.open && controls.size() == 9 && !issued.show_error_border());
+    click(apply); // The editor underneath the confirmation must be blocked.
+    assert(invoice.price == 10 && view.editor->discard.modal.open);
+    click(controls[7]); // Keep editing
+    settle();
+    assert(view.editor && !view.editor->discard.modal.open && view.editor->is_dirty());
+    assert(amount.value() == 12.34 && invoice.price == 10 && invoice.issued_at == original);
+    click(apply);
+    assert(invoice.customer == "B" && invoice.price == 12.34 && view.refresh().unpaid_total == 12.34);
+    assert(invoice.issued_at == sys_days{ 2024y/March/29 } + 12h + 34min);
     settle();
     assert(!view.editor && !is_input_blocked());
+
+    view.handle_menu_action(invoice, "modify");
+    settle();
+    view.editor->amount.clear();
+    step();
+    assert(controls.size() == 7 && view.editor->apply.options.disabled);
+    step({}, Event::Escape);
+    settle();
+    assert(view.editor->discard.modal.open && !view.editor->modal.closing);
+    step({}, Event::Escape);
+    settle();
+    assert(view.editor && !view.editor->discard.modal.open && view.editor->amount.content.empty());
+    view.editor->status.select(1);
+    click(cancel);
+    settle();
+    click(controls.back()); // Discard the incomplete draft.
+    settle();
+    settle();
+    assert(!view.editor && !is_input_blocked() && invoice.price == 12.34 && invoice.status == InvoiceStatus::Unpaid);
     view.handle_menu_action(invoice, "delete");
     settle();
     assert(controls.size() == 2 && !view.editor);
@@ -309,10 +393,61 @@ static void test_invoice_dialogs() {
     auto& other = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice;
     view.handle_menu_action(other, "modify");
     settle();
-    assert(other.price == 1.125);
-    click(controls.back());
+    assert(other.price == 1.125 && !view.editor->is_dirty() && view.editor->is_valid());
+    click(controls[3]);
+    view.editor->amount.sel_anchor = 0;
+    view.editor->amount.cursor = static_cast<int>(view.editor->amount.content.size());
+    typed = "4.25";
+    step();
+    assert(controls.size() == 7 && !view.editor->apply.options.disabled);
+    view.editor->amount.set_value(other.price);
+    step();
+    assert(controls.size() == 6 && !view.editor->is_dirty());
+    view.editor->status.select(1);
+    step();
+    click(controls.back()); // Changing just status must preserve the undisplayed amount precision.
     settle();
-    assert(!view.editor && !view.pending_delete && view.refresh().unpaid_count == 1);
+    assert(!view.editor && !view.pending_delete && view.refresh().paid_count == 1);
+    assert(other.price == 1.125 && other.issued_at == Invoice::no_issue_date);
+}
+
+static void test_unit_box_validation() {
+    const Rectangle bounds{ 10, 10, 200, 36 };
+    const Vector2 inside{ 20, 20 };
+    push_style_color(ColorSlot::Error, { 229, 33, 38 });
+    auto red = [] { return panel_border.r == 229 && panel_border.g == 33 && panel_border.b == 38; };
+    auto check_blur = [&](UnitBox& box) {
+        frame(box, bounds, {}, Event::None);
+        assert(!box.is_valid() && !red());
+        frame(box, bounds, inside, Event::Press);
+        frame(box, bounds, inside, Event::Release);
+        assert(g_ctx.focused_input_id == box.id && !red());
+        frame(box, bounds, {}, Event::Press);
+        assert(red() && box.show_error_border());
+        frame(box, bounds, {}, Event::Release);
+        assert(red());
+    };
+    UnitBox kg("kg", { .validator = [](std::string_view text) { return !text.empty(); } });
+    check_blur(kg);
+    kg.content = "4";
+    frame(kg, bounds, {}, Event::None);
+    assert(!red());
+    CurrencyBox amount;
+    check_blur(amount);
+    DateTimeBox date;
+    date.content = "2024-02-";
+    check_blur(date);
+    frame(date, bounds, inside, Event::Press);
+    assert(!red());
+    frame(date, bounds, inside, Event::Release);
+    g_ctx.focused_input_id = amount.id; // Focus transferred by keyboard navigation.
+    frame(date, bounds, {}, Event::None);
+    assert(red());
+    date.content = "2024-02-29 08:15";
+    frame(date, bounds, {}, Event::None);
+    assert(!red() && date.is_valid());
+    g_ctx.focused_input_id = 0;
+    pop_style_color();
 }
 
 static void test_neutral_button() {
@@ -422,5 +557,6 @@ int main() {
     test_combo_box();
     test_invoice_menu();
     test_invoice_dialogs();
+    test_unit_box_validation();
     test_neutral_button();
 }

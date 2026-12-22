@@ -140,6 +140,9 @@
     <ClInclude Include="include\qui\core\types.hpp">
       <Filter>Header Files\core</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\layout\aligned.hpp">
+      <Filter>Header Files\layout</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\layout\grid.hpp">
       <Filter>Header Files\layout</Filter>
     </ClInclude>
@@ -183,6 +186,9 @@
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\currency_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\date_time_box.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp">

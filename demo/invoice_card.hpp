@@ -2,7 +2,10 @@
 
 #include "../qui.hpp"
 
+#include <chrono>
+#include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace demo {
@@ -13,6 +16,24 @@ enum class InvoiceStatus {
     Paid,
 };
 
+inline std::string quote_field(std::string_view value) {
+    std::string out;
+    out.reserve(value.size() + 2);
+    out.push_back('"');
+    for (char ch : value) {
+        switch (ch) {
+        case '\\': out += "\\\\"; break;
+        case '"':  out += "\\\""; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:   out.push_back(ch); break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
 struct Invoice {
     std::string number;
     std::string service;
@@ -20,7 +41,13 @@ struct Invoice {
     InvoiceStatus status = InvoiceStatus::Unpaid;
     std::string currency = "$";
     std::string customer;
-    std::string issued_at;
+    static constexpr auto no_issue_date = std::chrono::sys_seconds::min();
+    std::chrono::sys_seconds issued_at = no_issue_date;
+
+    std::string formatted_issued_at() const {
+        static const DateTimeFormat format;
+        return issued_at == no_issue_date ? std::string{} : format.format(issued_at);
+    }
 
     std::string formatted_number() const {
         return (!number.empty() && number.front() == '#') ? number : "#" + number;
@@ -28,6 +55,25 @@ struct Invoice {
 
     const char* status_label() const {
         return status == InvoiceStatus::Paid ? "Paid" : "Unpaid";
+    }
+
+    std::string to_quoted_row() const {
+        const std::string price_text = std::format("{:.2f}", price);
+        const std::string issued_text = formatted_issued_at();
+        std::string out;
+        for (const std::string_view field : {
+            std::string_view(number),
+            std::string_view(service),
+            std::string_view(price_text),
+            std::string_view(status_label()),
+            std::string_view(currency),
+            std::string_view(customer),
+            std::string_view(issued_text),
+        }) {
+            if (!out.empty()) out.push_back(',');
+            out += quote_field(field);
+        }
+        return out;
     }
 };
 
@@ -39,8 +85,11 @@ struct InvoiceMenu {
         target = &invoice;
         const bool paid = invoice.status == InvoiceStatus::Paid;
         menu = ContextMenu{
-            ContextMenuItem(IconedText(Lucide::copy, "Copy invoice number"), "number"),
-            ContextMenuItem(IconedText(Lucide::banknote, "Copy amount"), "amount"),
+            ContextMenuFolder(IconedText(Lucide::copy, "Copy"), {
+                ContextMenuItem(IconedText(Lucide::hash, "Code"), "number"),
+                ContextMenuItem(IconedText(Lucide::user_round, "Customer"), "customer"),
+                ContextMenuItem(IconedText(Lucide::clipboard_list, "All"), "all")
+            }),
             ContextMenuSeparator{},
             ContextMenuItem(IconedText(paid ? Lucide::circle_minus : Lucide::circle_check,
                 paid ? "Mark as Unpaid" : "Mark as Paid"), "status"),
@@ -119,13 +168,13 @@ private:
         Badge status_badge(invoice.status_label(), { .profile = status_profile(), .dot = true });
         auto fields = details();
         Divider divider;
-        Text amount_label("Amount", { .profile = Profile::TextDisabled, .size = TextSize::Regular });
+        //Text amount_label("Amount", { .profile = Profile::TextDisabled, .size = TextSize::Regular });
         BoldText price_text(format_price(invoice.price, invoice.currency), { .size = TextSize::Title });
 
         SplitRow header(num_text, status_badge, { .gap = 8.0f, .align = Align::Center });
-        SplitRow footer(amount_label, price_text, { .gap = 8.0f, .align = Align::Center });
+        //SplitRow footer(amount_label, price_text, { .gap = 8.0f, .align = Align::Center });
         VerticalList body({ .gap = 12.0f, .align = Align::Stretch },
-            header, fields, Spacer::flex(), divider, footer);
+            header, fields, Spacer::flex(), divider, Aligned({ .align = Align::End }, price_text));
         return fn(body);
     }
 };
@@ -136,7 +185,7 @@ struct DetailedInvoiceCard : InvoiceCard {
 protected:
     VerticalList details() const override {
         auto fields = InvoiceCard::details();
-        fields.add(detail_row(Lucide::clock, invoice.issued_at));
+        fields.add(detail_row(Lucide::clock, invoice.formatted_issued_at()));
         return fields;
     }
 };
