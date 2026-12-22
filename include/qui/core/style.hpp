@@ -76,6 +76,7 @@ namespace qui {
         Error,
         Success,
         Warning,
+        Neutral,
     };
 
     enum class StyleVar {
@@ -92,6 +93,7 @@ namespace qui {
         case Profile::Error:           return ColorSlot::Error;
         case Profile::Success:         return ColorSlot::Success;
         case Profile::Warning:         return ColorSlot::Warning;
+        case Profile::Neutral:
         case Profile::Text:
         default:                       return ColorSlot::Text;
         }

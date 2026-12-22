@@ -2,13 +2,15 @@
 
 #include "../qui.hpp"
 #include "invoice_card.hpp"
+#include "invoice_editor.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
-#include <deque>
 #include <format>
+#include <list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -94,8 +96,7 @@ struct InvoicesViewOptions {
     std::string title = "Invoices";
     float min_card_width = 280.0f;
     float gap = 16.0f;
-    bool toggle_on_click = true;
-    invoice_callback_t on_card_click;
+    std::vector<std::string> customers, services;
     unsigned search_debounce_ms = 500;
     bool search_require_enter = false;
 };
@@ -105,6 +106,9 @@ struct InvoicesView : Component {
     ComboBox masks = invoice_mask_selector();
     SearchBox search;
     ScrollableGrid cards;
+    std::optional<InvoiceEditor> editor;
+    ConfirmModal confirmation;
+    Invoice* pending_delete = nullptr;
 
     explicit InvoicesView(std::vector<Invoice> invoices = {}, InvoicesViewOptions opts = {})
         : options(std::move(opts)),
@@ -120,52 +124,90 @@ struct InvoicesView : Component {
     bool expands_y() const override { return true; }
 
     void set_invoices(std::vector<Invoice> invoices) {
-        store->menu.menu.close();
+        editor.reset();
+        confirmation = {};
+        pending_delete = nullptr;
+        *context_menu = {};
         cards.clear();
-        store->rows.clear();
+        rows.clear();
         cards.scroll.scroll_y = 0;
-        store->dirty = true;
+        dirty = true;
         for (auto& inv : invoices) add_invoice(std::move(inv));
         refresh();
     }
 
     void add_invoice(Invoice inv) {
-        store->rows.push_back({ std::move(inv), {} });
-        store->dirty = true;
+        rows.push_back({ std::move(inv), {} });
+        dirty = true;
+    }
+
+    void confirm_delete(Invoice& invoice) {
+        pending_delete = &invoice;
+        confirmation.show("Delete", "Delete invoice " + invoice.formatted_number() + "?");
+    }
+
+    void delete_invoice(const Invoice& invoice) {
+        auto it = std::find_if(rows.begin(), rows.end(), [&](const Row& row) {
+            return &row.invoice == &invoice;
+        });
+        if (it == rows.end()) return;
+        if (editor && &editor->invoice == &invoice) editor.reset();
+        if (pending_delete == &invoice) {
+            pending_delete = nullptr;
+            confirmation = {};
+        }
+        if (context_menu->target == &invoice) *context_menu = {};
+        cards.clear();
+        rows.erase(it);
+        dirty = true;
+    }
+
+    void handle_menu_action(Invoice& invoice, std::string_view key) {
+        if (key == "number") SetClipboardText(invoice.number.c_str());
+        else if (key == "amount") SetClipboardText(format_price(invoice.price, invoice.currency).c_str());
+        else if (key == "status") {
+            invoice.status = invoice.status == InvoiceStatus::Paid ? InvoiceStatus::Unpaid : InvoiceStatus::Paid;
+            dirty = true;
+        }
+        else if (key == "modify" || key == "delete") {
+            *context_menu = {};
+            if (key == "modify") editor.emplace(invoice, options.customers, options.services);
+            else confirm_delete(invoice);
+        }
     }
 
     void invalidate_invoices() {
-        store->dirty = true;
+        dirty = true;
         cards.grid().invalidate_layout();
     }
 
     const InvoiceTotals& refresh() {
         const bool mask_changed = mask_index != masks.selected_index();
         const bool filter_changed = filter != search.query();
-        if (!store->dirty && !mask_changed && !filter_changed) return totals;
+        if (!dirty && !mask_changed && !filter_changed) return totals;
 
         if (filter_changed || mask_changed) cards.scroll.scroll_y = 0;
         mask_index = masks.selected_index();
         filter = search.query();
         // A status toggle without a filter only needs new totals. Keep the cached row layout.
         const bool rebuild = mask_changed || filter_changed || !filter.empty()
-            || cards.grid().children.size() != store->rows.size();
+            || cards.grid().children.size() != rows.size();
         if (rebuild) {
             cards.clear();
-            cards.grid().children.reserve(store->rows.size());
+            cards.grid().children.reserve(rows.size());
         }
         totals = {};
         const auto make_card = invoice_masks[mask_index].make_card;
-        for (auto& row : store->rows) {
+        for (auto& row : rows) {
             if (mask_changed) row.card = {};
             if (!matches_invoice(row.invoice, filter)) continue;
             if (rebuild) {
-                if (!row.card) row.card = make_card(row.invoice, card_options());
+                if (!row.card) row.card = make_card(row.invoice, { context_menu.get() });
                 cards.add(*row.card);
             }
             totals.add(row.invoice);
         }
-        store->dirty = false;
+        dirty = false;
         return totals;
     }
 
@@ -185,35 +227,36 @@ struct InvoicesView : Component {
         }
         else layout.add(cards);
         layout.render(bounds);
-        store->menu.render();
+        context_menu->menu.render();
+        if (auto choice = context_menu->menu.take_selection())
+            handle_menu_action(*context_menu->target, choice->key);
+        render_dialogs(g_ctx.overlay_bounds.width > 0 ? g_ctx.overlay_bounds : bounds);
+    }
+
+    void render_dialogs(Rectangle parent) {
+        if (editor) {
+            editor->render_overlay(parent, !pending_delete);
+            if (editor->apply_changes()) invalidate_invoices();
+            if (!editor->modal.open) editor.reset();
+        }
+        if (pending_delete) {
+            if (confirmation.render_overlay(parent)) delete_invoice(*pending_delete);
+            else if (!confirmation.modal.open) pending_delete = nullptr;
+        }
     }
 
 private:
-    // The grid borrows cards. Each card borrows its record, including across appends and TabView moves.
+    // Cards and open editors borrow records. Erasing one must keep all other addresses stable.
     struct Row {
         Invoice invoice;
         Child card;
     };
-    struct Store {
-        InvoiceMenu menu;
-        std::deque<Row> rows;
-        bool dirty = true;
-    };
-    std::unique_ptr<Store> store = std::make_unique<Store>();
+    std::list<Row> rows;
+    std::unique_ptr<InvoiceMenu> context_menu = std::make_unique<InvoiceMenu>();
+    bool dirty = true;
     InvoiceTotals totals;
     std::string filter;
     std::size_t mask_index = 0;
-
-    InvoiceCardOptions card_options() {
-        auto callback = options.on_card_click;
-        if (options.toggle_on_click) {
-            callback = [data = store.get(), notify = std::move(callback)](const Invoice& invoice) {
-                data->dirty = true;
-                if (notify) notify(invoice);
-            };
-        }
-        return { options.toggle_on_click, std::move(callback), &store->menu };
-    }
 };
 
 } // namespace demo

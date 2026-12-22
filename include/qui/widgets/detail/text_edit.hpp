@@ -1,11 +1,14 @@
 #pragma once
 
 #include "../../backend/input.hpp"
+#include "../../core/types.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace qui::detail {
 
@@ -78,32 +81,38 @@ namespace qui::detail {
             return p;
         }
 
-        void handle_keyboard(size_t max_length, bool hide_content) {
-            auto delete_selection = [&]() -> bool {
-                if (cursor == sel_anchor) return false;
+        // Validate the entire edit before committing it, including a paste over a selection.
+        bool replace(int first, int last, std::string_view bytes, const text_validator_t& validator) {
+            if (validator) {
+                auto proposed = content;
+                proposed.replace(first, last - first, bytes);
+                if (!validator(proposed)) return false;
+                content = std::move(proposed);
+            }
+            else content.replace(first, last - first, bytes);
+            len = static_cast<int>(content.size());
+            cursor = sel_anchor = first + static_cast<int>(bytes.size());
+            blink_timer = 0.0f;
+            text_changed = true;
+            return true;
+        }
+
+        void handle_keyboard(size_t max_length, bool hide_content, const text_validator_t& validator = {}) {
+            auto delete_selection = [&]() {
+                replace(std::min(cursor, sel_anchor), std::max(cursor, sel_anchor), {}, validator);
+            };
+            auto insert_bytes = [&](const char* str, int add_len) {
                 const int a = std::min(cursor, sel_anchor);
                 const int b = std::max(cursor, sel_anchor);
-                content.erase(static_cast<size_t>(a), static_cast<size_t>(b - a));
-                len = static_cast<int>(content.size());
-                cursor = sel_anchor = a;
-                text_changed = true;
-                return true;
-            };
-
-            auto insert_bytes = [&](const char* str, int add_len) {
-                delete_selection();
                 int copy_len = add_len;
                 if (max_length > 0) {
-                    const int avail = std::max(0, static_cast<int>(max_length) - len);
+                    const int avail = std::max(0, static_cast<int>(max_length) - (len - (b - a)));
+                    if (validator && add_len > avail) return;
                     copy_len = std::min(copy_len, avail);
+                    while (copy_len > 0 && copy_len < add_len && (str[copy_len] & 0xC0) == 0x80) --copy_len;
                 }
                 if (copy_len <= 0) return;
-                content.insert(static_cast<size_t>(cursor), str, static_cast<size_t>(copy_len));
-                len = static_cast<int>(content.size());
-                cursor += copy_len;
-                sel_anchor = cursor;
-                blink_timer = 0.0f;
-                text_changed = true;
+                replace(a, b, { str, static_cast<size_t>(copy_len) }, validator);
             };
 
             const bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
@@ -151,29 +160,28 @@ namespace qui::detail {
                     for (const char* c = clip; *c; ++c) {
                         if (*c != '\r' && *c != '\n') clean.push_back(*c);
                     }
-                    insert_bytes(clean.c_str(), static_cast<int>(clean.size()));
+                    // Dropping line breaks could silently turn two numbers into a different amount.
+                    if (!validator || clean.size() == std::string_view(clip).size())
+                        insert_bytes(clean.c_str(), static_cast<int>(clean.size()));
                 }
             }
 
             if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
-                if (!delete_selection() && cursor > 0) {
+                if (cursor != sel_anchor) delete_selection();
+                else if (cursor > 0) {
                     int prev = word_mod ? prev_word_pos(cursor) : prev_char_pos(cursor);
 #ifdef __APPLE__
                     if (cmd_mod) prev = 0;
 #endif
-                    content.erase(static_cast<size_t>(prev), static_cast<size_t>(cursor - prev));
-                    len = static_cast<int>(content.size());
-                    cursor = sel_anchor = prev;
-                    text_changed = true;
+                    replace(prev, cursor, {}, validator);
                 }
                 blink_timer = 0.0f;
             }
             if (IsKeyPressed(KEY_DELETE) || IsKeyPressedRepeat(KEY_DELETE)) {
-                if (!delete_selection() && cursor < len) {
+                if (cursor != sel_anchor) delete_selection();
+                else if (cursor < len) {
                     const int nxt = next_char_pos(cursor);
-                    content.erase(static_cast<size_t>(cursor), static_cast<size_t>(nxt - cursor));
-                    len = static_cast<int>(content.size());
-                    text_changed = true;
+                    replace(cursor, nxt, {}, validator);
                 }
                 blink_timer = 0.0f;
             }

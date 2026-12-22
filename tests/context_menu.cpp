@@ -4,6 +4,7 @@
 #include <qui/widgets/label.hpp>
 
 #include <cassert>
+#include <vector>
 
 namespace {
     enum class Event { None, Press, Held, Release, Escape, RightPress };
@@ -11,19 +12,24 @@ namespace {
     Vector2 mouse;
     float wheel;
     Rectangle panel, thumb;
-    Color panel_color;
+    Color panel_color, panel_border;
     int clip_depth;
+    std::vector<Rectangle> controls;
+    const char* paste = nullptr;
+    const char* typed = "";
 }
 
 namespace qui::detail {
     inline void skip_draw() {}
-    inline void record_rect(Rectangle r, float, Color color, float = 0, Color = {}, float = 0,
+    inline void record_rect(Rectangle r, float, Color color, float = 0, Color border = {}, float = 0,
         Vector2 = {}, Color = {}, Color = {}) {
+        if (clip_depth == 1 && r.height > 10) controls.push_back(r);
         if (clip_depth) return;
         if (r.width == g_style.scrollbar_size) thumb = r;
         else {
             panel = r;
             panel_color = color;
+            panel_border = border;
         }
     }
 
@@ -36,7 +42,10 @@ namespace qui::detail {
 #define GetScreenHeight() 400
 #define GetMouseWheelMove() (::wheel)
 #define GetMousePosition() (::mouse)
-#define IsKeyPressed(key) ((key) == KEY_ESCAPE && event == Event::Escape)
+#define IsKeyPressed(key) (((key) == KEY_ESCAPE && event == Event::Escape) || ((key) == KEY_V && ::paste))
+#define IsKeyDown(key) ((key) == KEY_LEFT_CONTROL && ::paste)
+#define GetClipboardText() (::paste)
+#define GetCharPressed() (*::typed ? *::typed++ : 0)
 #define IsMouseButtonPressed(b) ((b) == MOUSE_BUTTON_LEFT ? event == Event::Press : event == Event::RightPress)
 #define IsMouseButtonDown(b) (IsMouseButtonPressed(b) || ((b) == MOUSE_BUTTON_LEFT && event == Event::Held))
 #define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && event == Event::Release)
@@ -46,6 +55,7 @@ namespace qui::detail {
 #define pop_scissor unclip
 #include <qui/widgets/tabs_list.hpp>
 #include <qui/widgets/combo_box.hpp>
+#include "../demo/invoices_view.hpp"
 
 using namespace qui;
 
@@ -55,6 +65,7 @@ static void frame(Component& component, Rectangle bounds, Vector2 position, Even
     event = input;
     wheel = delta;
     panel = thumb = {};
+    controls.clear();
     component.render(bounds);
     assert(!g_ctx.bypass_popup_block);
     for (auto& draw : g_ctx.deferred_overlays) draw();
@@ -193,6 +204,130 @@ static void test_commands() {
     assert(!menu.is_open() && tabs.tabs.size() == 1 && tabs.active_tab_title() == "Monthly");
 }
 
+static void test_invoice_menu() {
+    demo::Invoice invoice{ "INV-21" };
+    demo::InvoiceMenu actions;
+    demo::InvoiceCard card(invoice, { &actions });
+    const Rectangle bounds{ 0, 0, 400, 300 };
+    auto open = [&] {
+        mouse = { 10, 10 };
+        card.on_right_click();
+        actions.menu.animated = false;
+        assert(actions.target == &invoice && actions.menu.is_open());
+    };
+    auto click = [&](float y) {
+        frame(actions.menu, bounds, { 30, y }, Event::Press);
+        frame(actions.menu, bounds, { 30, y }, Event::Release);
+        return actions.menu.take_selection();
+    };
+    open();
+    assert(!click(81) && actions.menu.is_open()); // Separator
+    auto choice = click(100);
+    assert(choice && choice->key == "status" && choice->label.text() == "Mark as Paid");
+    invoice.status = demo::InvoiceStatus::Paid;
+    open();
+    choice = click(100);
+    assert(choice && choice->key == "status" && choice->label.text() == "Mark as Unpaid");
+    open();
+    choice = click(131);
+    assert(choice && choice->key == "modify" && choice->label.text() == "Modify");
+    open();
+    assert(!click(152) && actions.menu.is_open());
+    choice = click(171);
+    assert(choice && choice->key == "delete" && choice->label.text() == "Delete");
+}
+
+static void test_invoice_dialogs() {
+    using namespace demo;
+    struct Dialogs : InvoicesView {
+        using InvoicesView::InvoicesView;
+        void render(Rectangle bounds) override { render_dialogs(bounds); }
+    };
+    Dialogs view({ { "INV-32", "Design", 10, InvoiceStatus::Unpaid, "$", "A", "Today" } },
+        { .customers = { "A", "B" }, .services = { "Design", "Web" } });
+    auto& invoice = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice;
+    auto step = [&](Vector2 p = {}, Event e = Event::None) {
+        frame(view, { 0, 0, 640, 400 }, p, e);
+    };
+    auto settle = [&] { for (int i = 0; i < 10; ++i) step(); };
+    auto click = [&](Rectangle r) {
+        Vector2 p{ r.x + 8, r.y + 8 };
+        step(p, Event::Press);
+        step(p, Event::Release);
+    };
+    view.handle_menu_action(invoice, "modify");
+    settle();
+    assert(controls.size() == 5 && is_input_blocked());
+    const auto done = controls.back();
+    assert(done.width == 96 && done.x + done.width == controls[0].x + controls[0].width);
+    click(controls[0]);
+    settle();
+    assert(view.editor->modal.child_popup);
+    click({ panel.x + 12, panel.y + 39, 20, 20 });
+    settle();
+    assert(invoice.customer == "B" && !view.editor->modal.child_popup);
+
+    click(controls[3]);
+    auto& amount = view.editor->amount;
+    assert(g_ctx.focused_input_id == amount.id);
+    amount.sel_anchor = 0;
+    amount.cursor = static_cast<int>(amount.content.size());
+    for (auto bad : { "8.123", "8xyz", "9\n0", "-4" }) {
+        paste = bad;
+        step();
+        assert(amount.content == "10.00" && amount.sel_anchor == 0 && amount.cursor == 5);
+    }
+    paste = "8.25";
+    step();
+    paste = nullptr;
+    assert(invoice.price == 8.25 && view.refresh().unpaid_total == 8.25);
+    amount.sel_anchor = 0;
+    typed = "1x2..3a45";
+    step();
+    assert(amount.content == "12.34" && invoice.price == 12.34);
+    click(controls.back()); // Done
+    settle();
+    assert(!view.editor && !is_input_blocked());
+    view.handle_menu_action(invoice, "delete");
+    settle();
+    assert(controls.size() == 2 && !view.editor);
+    click(controls[0]); // Cancel
+    settle();
+    assert(!view.pending_delete && invoice.price == 12.34);
+    view.handle_menu_action(invoice, "delete");
+    settle();
+    step({}, Event::Escape);
+    settle();
+    assert(!view.pending_delete && view.refresh().unpaid_count == 1);
+    view.handle_menu_action(invoice, "delete");
+    settle();
+    click(controls[1]); // Confirm
+    settle();
+    assert(!view.pending_delete && view.refresh().unpaid_count == 0);
+
+    view.set_invoices({ { "INV-33", "Design", 1.125 } });
+    auto& other = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice;
+    view.handle_menu_action(other, "modify");
+    settle();
+    assert(other.price == 1.125);
+    click(controls.back());
+    settle();
+    assert(!view.editor && !view.pending_delete && view.refresh().unpaid_count == 1);
+}
+
+static void test_neutral_button() {
+    ConfirmModal dialog;
+    const Rectangle bounds{ 10, 10, 140, 38 };
+    frame(dialog.cancel, bounds, {}, Event::None);
+    assert(panel_color.a == 0 && panel_border.a > 0);
+    frame(dialog.cancel, bounds, { 20, 20 }, Event::None);
+    const auto hover_alpha = panel_color.a;
+    assert(hover_alpha > 0 && hover_alpha < 32);
+    frame(dialog.cancel, bounds, { 20, 20 }, Event::Press);
+    assert(panel_color.a > hover_alpha && panel_color.a < 64);
+    frame(dialog.cancel, bounds, { 20, 20 }, Event::Release);
+}
+
 static void test_combo_box() {
     std::size_t selected = 0;
     ComboBox combo({ "Base", "Other" }, { .on_select = [&](std::size_t index) { selected = index; } });
@@ -285,4 +420,7 @@ int main() {
     test_scroll();
     test_commands();
     test_combo_box();
+    test_invoice_menu();
+    test_invoice_dialogs();
+    test_neutral_button();
 }

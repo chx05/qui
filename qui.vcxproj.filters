@@ -44,6 +44,9 @@
     <ClInclude Include="demo\invoice_card.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="demo\invoice_editor.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="demo\invoices_view.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -179,6 +182,9 @@
     <ClInclude Include="include\qui\widgets\context_menu_entry.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\widgets\currency_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\widgets\detail\text_edit.hpp">
       <Filter>Header Files\widgets\detail</Filter>
     </ClInclude>
@@ -192,6 +198,9 @@
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\labeled_text_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\modal.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\notice_modal.hpp">
@@ -215,6 +224,9 @@
     <ClInclude Include="include\qui\widgets\text_box.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\widgets\unit_box.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
     <ClInclude Include="qui.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -224,6 +236,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
-    <None Include="tests\context_menu.cpp" />
+    <None Include="AGENTS.md">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

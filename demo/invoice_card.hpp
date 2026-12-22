@@ -2,7 +2,6 @@
 
 #include "../qui.hpp"
 
-#include <functional>
 #include <string>
 #include <utility>
 
@@ -32,34 +31,28 @@ struct Invoice {
     }
 };
 
-using invoice_callback_t = std::function<void(const Invoice&)>;
-
 struct InvoiceMenu {
-    ContextMenu menu = {
-        ContextMenuItem(IconedText(Lucide::copy, "Copy invoice number"), "number"),
-        ContextMenuItem(IconedText(Lucide::banknote, "Copy amount"), "amount")
-    };
-    std::string number;
-    std::string amount;
+    ContextMenu menu;
+    Invoice* target = nullptr;
 
-    void show(const Invoice& invoice) {
-        number = invoice.number;
-        amount = format_price(invoice.price, invoice.currency);
+    void show(Invoice& invoice) {
+        target = &invoice;
+        const bool paid = invoice.status == InvoiceStatus::Paid;
+        menu = ContextMenu{
+            ContextMenuItem(IconedText(Lucide::copy, "Copy invoice number"), "number"),
+            ContextMenuItem(IconedText(Lucide::banknote, "Copy amount"), "amount"),
+            ContextMenuSeparator{},
+            ContextMenuItem(IconedText(paid ? Lucide::circle_minus : Lucide::circle_check,
+                paid ? "Mark as Unpaid" : "Mark as Paid"), "status"),
+            ContextMenuItem(IconedText(Lucide::pencil, "Modify"), "modify"),
+            ContextMenuSeparator{},
+            ContextMenuItem(IconedText(Lucide::trash_2, "Delete", { .profile = Profile::Error }), "delete")
+        };
         menu.open_at(GetMousePosition());
-    }
-
-    void render() {
-        menu.render();
-        if (auto choice = menu.take_selection()) {
-            if (choice->key == "number") SetClipboardText(number.c_str());
-            if (choice->key == "amount") SetClipboardText(amount.c_str());
-        }
     }
 };
 
 struct InvoiceCardOptions {
-    bool toggle_on_click = true;
-    invoice_callback_t on_click;
     InvoiceMenu* context_menu = nullptr;
 };
 
@@ -68,12 +61,7 @@ struct InvoiceCard : Card {
     InvoiceCardOptions inv_options;
 
     explicit InvoiceCard(Invoice& inv, InvoiceCardOptions opts = {})
-        : Card({
-              .hover_cursor = (opts.toggle_on_click || opts.on_click)
-                  ? MOUSE_CURSOR_POINTING_HAND
-                  : MOUSE_CURSOR_DEFAULT,
-              .accent_profile = status_profile_for(inv.status),
-            }),
+        : Card({ .accent_profile = status_profile_for(inv.status) }),
         invoice(inv),
         inv_options(std::move(opts)) {}
 
@@ -83,14 +71,9 @@ struct InvoiceCard : Card {
         draw_border = Rgba::lerp(draw_border, badge_color, hover_anim);
     }
 
-    void on_click() override {
-        if (inv_options.toggle_on_click) {
-            invoice.status = (invoice.status == InvoiceStatus::Paid)
-                ? InvoiceStatus::Unpaid
-                : InvoiceStatus::Paid;
-            options.accent_profile = status_profile();
-        }
-        if (inv_options.on_click) inv_options.on_click(invoice);
+    void render(Rectangle bounds) override {
+        options.accent_profile = status_profile();
+        Card::render(bounds);
     }
 
     void on_right_click() override {

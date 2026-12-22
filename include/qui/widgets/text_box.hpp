@@ -12,6 +12,7 @@
 #include "../core/types.hpp"
 #include "detail/text_edit.hpp"
 #include "icon.hpp"
+#include "label.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,7 @@ namespace qui {
         callback_t on_submit;
         callback_t on_change;
         icon_codepoint_t leading_icon = 0;
+        text_validator_t validator;
     };
 
     struct TextBox : Component {
@@ -86,6 +88,10 @@ namespace qui {
 
     protected:
         bool render_input(Rectangle bounds) {
+            return render_input(bounds, nullptr, false, options.validator);
+        }
+
+        bool render_input(Rectangle bounds, const Label* suffix, bool align_right, const text_validator_t& validator) {
             g_ctx.input_order.push_back(id);
 
             float font_size = 16.0f;
@@ -169,10 +175,18 @@ namespace qui {
 
             const float icon_space = options.leading_icon ? font_size + 8.0f * g_ctx.dpi_scale : 0.0f;
             const float pad_x = g_style.frame_padding.x + icon_space;
-            const float text_area_w = std::max(1.0f, bounds.width - pad_x - g_style.frame_padding.x);
+            const float inner_w = std::max(1.0f, bounds.width - pad_x - g_style.frame_padding.x);
+            const LayoutSize unit = suffix ? suffix->measure() : LayoutSize{};
+            const float unit_w = std::min(unit.width, inner_w * 0.5f);
+            const float unit_space = suffix ? unit_w + 8.0f * g_ctx.dpi_scale : 0.0f;
+            const float text_area_w = std::max(1.0f, inner_w - unit_space);
+            const auto origin = [&](float width) {
+                const float offset = align_right ? std::max(0.0f, text_area_w - width - 2.0f) : 0.0f;
+                return bounds.x + pad_x + offset - scroll_x;
+            };
 
             if (focused && (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || (dragging && IsMouseButtonDown(MOUSE_BUTTON_LEFT)))) {
-                const float local_x = (GetMousePosition().x - (bounds.x + pad_x)) + scroll_x;
+                const float local_x = GetMousePosition().x - origin(measure_display_prefix(edit.len));
                 const int hit = byte_from_local_x(local_x);
                 cursor = hit;
                 if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !IsKeyDown(KEY_LEFT_SHIFT) && !IsKeyDown(KEY_RIGHT_SHIFT)) {
@@ -182,7 +196,7 @@ namespace qui {
             }
 
             if (focused) {
-                edit.handle_keyboard(options.max_length, options.hide_content);
+                edit.handle_keyboard(options.max_length, options.hide_content, validator);
                 rebuild_display();
             }
 
@@ -191,6 +205,7 @@ namespace qui {
             if (cursor_x - scroll_x < 0.0f) scroll_x = cursor_x;
             const float total_w = measure_display_prefix(edit.len);
             scroll_x = std::clamp(scroll_x, 0.0f, std::max(0.0f, total_w - text_area_w + 2.0f));
+            const float text_x = origin(total_w);
 
             const float dt = std::min(GetFrameTime(), 0.05f);
             blink_timer += dt;
@@ -206,29 +221,36 @@ namespace qui {
                 Icon(options.leading_icon, { .profile = Profile::TextDisabled }).render(
                     { bounds.x + g_style.frame_padding.x, bounds.y, font_size, bounds.height });
             }
+            if (suffix) {
+                const float x = bounds.x + bounds.width - g_style.frame_padding.x - unit_w;
+                detail::push_scissor({ x, bounds.y, unit_w, bounds.height });
+                suffix->render({ x, bounds.y + (bounds.height - unit.height) * 0.5f, unit_w, unit.height });
+                detail::pop_scissor();
+            }
             detail::push_scissor({ bounds.x + pad_x, bounds.y, text_area_w, bounds.height });
             const float text_y = bounds.y + (bounds.height - font_size) * 0.5f;
 
             if (focused && cursor != sel_anchor) {
-                const float x0 = bounds.x + pad_x - scroll_x + measure_display_prefix(std::min(cursor, sel_anchor));
-                const float x1 = bounds.x + pad_x - scroll_x + measure_display_prefix(std::max(cursor, sel_anchor));
+                const float x0 = text_x + measure_display_prefix(std::min(cursor, sel_anchor));
+                const float x1 = text_x + measure_display_prefix(std::max(cursor, sel_anchor));
                 detail::draw_sdf_rect({ x0, bounds.y + 5.0f, std::max(1.0f, x1 - x0), bounds.height - 10.0f },
                     3.0f, apply_content_alpha(g_style.color(ColorSlot::Button).with_alpha(0.45f).to_color()));
             }
 
             if (f) {
                 if (edit.len == 0 && !options.hint.empty()) {
-                    detail::draw_ui_text(*f, options.hint.c_str(), { bounds.x + pad_x, text_y }, font_size,
+                    const float hint_w = align_right ? detail::measure_ui_text(*f, options.hint.c_str(), font_size).x : 0.0f;
+                    detail::draw_ui_text(*f, options.hint.c_str(), { origin(hint_w), text_y }, font_size,
                         apply_content_alpha(g_style.color(ColorSlot::TextDisabled).to_color()));
                 }
                 else if (!display_str.empty()) {
-                    detail::draw_ui_text(*f, display_str.c_str(), { bounds.x + pad_x - scroll_x, text_y },
+                    detail::draw_ui_text(*f, display_str.c_str(), { text_x, text_y },
                         font_size, apply_content_alpha(g_style.color(ColorSlot::Text).to_color()));
                 }
             }
 
             if (focused && blink_timer < 0.53f) {
-                const float cx = bounds.x + pad_x - scroll_x + cursor_x;
+                const float cx = text_x + cursor_x;
                 detail::draw_sdf_line({ cx, bounds.y + 6.0f }, { cx, bounds.y + bounds.height - 6.0f },
                     1.5f, apply_content_alpha(g_style.color(ColorSlot::Text).to_color()));
             }

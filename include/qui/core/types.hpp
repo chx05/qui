@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace qui {
@@ -10,6 +11,7 @@ namespace qui {
     using widget_id_t = uint32_t;
     using icon_codepoint_t = uint32_t;
     using callback_t = std::function<void()>;
+    using text_validator_t = std::function<bool(std::string_view)>;
     using tab_select_callback_t = std::function<void(const std::string&)>;
     using overlay_fn_t = std::function<void()>;
 

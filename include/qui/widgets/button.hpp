@@ -70,7 +70,14 @@ namespace qui {
             };
 
             Rgba col;
-            if (options.disabled) {
+            Rgba border = g_style.color(ColorSlot::Border);
+            if (options.profile == Profile::Neutral) {
+                const Rgba ink = g_style.color(ColorSlot::Text);
+                col = ink.with_alpha(active ? 0.12f : 0.06f * hover_anim);
+                if (!options.disabled)
+                    border = Rgba::lerp(border, ink, 0.12f + 0.16f * hover_anim);
+            }
+            else if (options.disabled) {
                 col = g_style.color(ColorSlot::ButtonDisabled);
             }
             else if (options.profile == Profile::Error) {
@@ -85,7 +92,7 @@ namespace qui {
             }
 
             detail::draw_sdf_rect(box, g_style.frame_rounding * scale, apply_content_alpha(col.to_color()),
-                g_style.frame_border_size, apply_content_alpha(g_style.color(ColorSlot::Border).to_color()));
+                g_style.frame_border_size, apply_content_alpha(border.to_color()));
 
             const Rectangle lbl_rect = {
                 center.x - lbl_sz.width * 0.5f,

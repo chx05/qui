@@ -134,10 +134,10 @@ int main(int argc, char** argv) {
     );
     VerticalList placeholder_tab({ .gap = 12.0f, .padding_x = page_padding }, tab_title, tab_description, Spacer::flex());
 
-    constexpr const char* services[] = {
+    std::vector<std::string> services = {
         "Web Development", "Brand Identity", "Mobile App Design", "SEO Audit", "Cloud Hosting"
     };
-    constexpr const char* customers[] = {
+    std::vector<std::string> customers = {
         "Giulia Rossi", "Luca Conti", "Elena Bianchi", "Marco Costa", "Sara Greco", "Andrea Ricci"
     };
     std::vector<Invoice> invoices_data;
@@ -158,7 +158,8 @@ int main(int argc, char** argv) {
         tab_description.content = "Viewing " + name +
             " tab content. You can add more tabs via the + button, close them with the 'x', or scroll horizontally when overflowing.";
         });
-    tab_view.add("Invoices", InvoicesView(std::move(invoices_data)));
+    tab_view.add("Invoices", InvoicesView(std::move(invoices_data),
+        { .customers = std::move(customers), .services = std::move(services) }));
 
     auto logout = [&]() {
         textbox_username.clear();

@@ -11,6 +11,7 @@
 #include "../core/style.hpp"
 #include "../core/types.hpp"
 #include "label.hpp"
+#include "modal.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -92,15 +93,11 @@ namespace qui {
             const float alpha = std::clamp(t, 0.0f, 1.0f);
             const float ok_scale = 1.0f - (0.03f * ok_hover + (ok_active ? 0.01f : 0.0f));
             const float ok_hover_copy = ok_hover;
-            const float win_rounding = g_style.window_rounding;
             const Label title_copy = title;
             const Label msg_copy = message;
 
             g_ctx.deferred_overlays.push_back([=]() {
                 if (alpha < 0.001f) return;
-
-                detail::draw_sdf_rect(parent_rect, win_rounding,
-                    Color{ 0, 0, 0, static_cast<uint8_t>(130.0f * alpha) });
 
                 const Rectangle scaled_modal = {
                     center_x - (modal_w * 0.5f) * scale,
@@ -108,17 +105,7 @@ namespace qui {
                     modal_w * scale,
                     modal_h * scale
                 };
-                const Shadow popup_sh = g_style.popup_shadow;
-                detail::draw_sdf_rect(
-                    scaled_modal,
-                    g_style.popup_rounding * scale,
-                    g_style.color(ColorSlot::PopupBg).with_alpha(alpha).to_color(),
-                    g_style.popup_border_size,
-                    g_style.color(ColorSlot::Border).with_alpha(alpha).to_color(),
-                    popup_sh.spread * s * scale,
-                    { popup_sh.offset.x * s * scale, popup_sh.offset.y * s * scale },
-                    popup_sh.effective_color(alpha).to_color()
-                );
+                draw_modal_surface(parent_rect, scaled_modal, alpha, scale);
 
                 float y = scaled_modal.y + pad * scale;
                 const float x = scaled_modal.x + pad * scale;

@@ -1,4 +1,5 @@
 #include "../qui.hpp"
+#include "../demo/invoice_editor.hpp"
 #include "../demo/invoices_view.hpp"
 
 #include <cassert>
@@ -26,6 +27,41 @@ static void check_search() {
     assert(search.query().empty() && calls == 3);
 }
 
+static void check_unit_boxes() {
+    using namespace qui;
+    UnitBox kg(Text("kg"), { .validator = [](std::string_view s) {
+        return s.find_first_not_of("0123456789") == std::string_view::npos;
+    } });
+    UnitBox time{ Icon(Lucide::clock) };
+    UnitBox rate(IconedText(Lucide::clock, "hours"));
+    assert(kg.unit.text() == "kg" && rate.unit.text() == "hours" && time.unit.measure().width > 0);
+    kg.content = "123";
+    kg.cursor = 3;
+    kg.sel_anchor = 1;
+    detail::TextEdit edit{ kg.content, kg.cursor, kg.sel_anchor, kg.blink_timer };
+    assert(!edit.replace(1, 3, "5x", kg.options.validator));
+    assert(kg.content == "123" && kg.cursor == 3 && kg.sel_anchor == 1 && !edit.text_changed);
+    assert(edit.replace(1, 3, "45", kg.options.validator) && kg.content == "145");
+
+    CurrencyBox amount("EUR");
+    for (auto text : { "0", "16", "10.", "1.5", "12.34" }) {
+        amount.content = text;
+        assert(amount.value());
+    }
+    for (auto text : { "", ".", ".5", "1.234", "1.2.3", "-8", "1,23", "1e2", "6$", " 9", "NaN" }) {
+        amount.content = text;
+        assert(!amount.value());
+    }
+    assert(amount.set_value(4.5) && amount.content == "4.50");
+    CurrencyBox whole("JPY", { .decimal_places = 0 });
+    assert(whole.accepts("42") && !whole.accepts("42."));
+    CurrencyBox signed_amount("KWD", { .decimal_places = 3, .allow_negative = true, .max_integer_digits = 4 });
+    assert(signed_amount.set_value(-1.125) && signed_amount.value() == -1.125);
+    assert(!signed_amount.accepts("12345") && !signed_amount.accepts("1.2345"));
+    signed_amount.format.decimal_places = 1;
+    assert(!signed_amount.accepts("2.12") && signed_amount.set_value(2.5) && signed_amount.content == "2.5");
+}
+
 static void check_invoices() {
     using namespace demo;
     const Invoice first{ "INV-21", "Design", 1234.5, InvoiceStatus::Unpaid, "EUR",
@@ -50,6 +86,8 @@ static void check_invoices() {
     assert(view.cards.scroll.scroll_y == 0 && view.cards.grid().children.size() == 1);
     auto& card = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front());
     card.on_click();
+    assert(card.invoice.status == InvoiceStatus::Paid && view.refresh().paid_count == 1);
+    view.handle_menu_action(card.invoice, "status");
     assert(view.refresh().paid_count == 0 && view.cards.grid().children.empty());
     view.add_invoice({ "INV-23", "Support", 50, InvoiceStatus::Paid, "EUR" });
     assert(view.refresh().paid_total == 50);
@@ -70,16 +108,49 @@ static void check_invoices() {
     assert(detailed.invoice.customer == first.customer && detailed.invoice.issued_at == first.issued_at);
     assert(view.cards.grid().measure(400, 500).height > base_height);
     detailed.on_click();
+    assert(detailed.invoice.status == InvoiceStatus::Unpaid);
+    view.handle_menu_action(detailed.invoice, "status");
     view.masks.select(0);
     assert(view.refresh().paid_count == 1 && view.refresh().paid_total == first.price);
     assert(view.cards.grid().measure(400, 500).height == base_height);
+    auto& invoice = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice;
+    view.options.customers = { "Luca Conti", "Giulia Rossi" };
+    view.options.services = { "Design", "Support" };
+    view.handle_menu_action(invoice, "modify");
+    assert(view.editor && view.editor->modal.open);
+    auto& editor = *view.editor;
+    assert(editor.customer.selected_index() == 1 && editor.service.selected_index() == 0);
+    assert(editor.status.selected_item()->text() == "Paid");
+    assert(editor.amount.unit.text() == "EUR" && editor.amount.content == "1234.50");
+    editor.customer.select(0);
+    editor.service.select(1);
+    editor.status.select(0);
+    editor.amount.content = "10.75";
+    assert(editor.apply_changes());
+    view.invalidate_invoices();
+    assert(invoice.customer == "Luca Conti" && invoice.service == "Support");
+    assert(invoice.number == first.number && invoice.price == 10.75 && invoice.currency == first.currency);
+    assert(invoice.issued_at == first.issued_at && view.refresh().unpaid_total == 10.75);
+    editor.amount.clear();
+    assert(!editor.apply_changes() && invoice.price == 10.75);
+    view.confirm_delete(invoice);
+    assert(view.confirmation.modal.open && view.pending_delete == &invoice);
+    view.delete_invoice(invoice);
+    assert(!view.editor && !view.pending_delete && !view.confirmation.modal.open);
+    assert(view.refresh().unpaid_count == 0 && view.cards.grid().children.empty());
+    view.search.clear();
+    view.search.update(13, true);
+    assert(view.refresh().unpaid_total == 32 && view.refresh().paid_total == 50);
+    view.handle_menu_action(dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front()).invoice, "delete");
     view.set_invoices({});
+    assert(!view.pending_delete && !view.confirmation.modal.open);
     assert(view.refresh().paid_count == 0 && view.cards.grid().children.empty());
 }
 
 int main() {
     check_modules(qui::g_ctx);
     check_search();
+    check_unit_boxes();
     check_invoices();
 
     qui::apply_theme({}, 1.5f);
