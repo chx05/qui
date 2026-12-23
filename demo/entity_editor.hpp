@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../qui.hpp"
+#include "entity_card.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -54,8 +55,11 @@ struct EntityEditor {
 
     static ComboBox status_selector(const Record& value) {
         std::vector<Label> items;
-        for (auto option : Record::statuses) items.emplace_back(option.label);
-        return ComboBox(std::move(items), { .selected = static_cast<std::size_t>(value.status) });
+        if constexpr (HasStatus<Record>) {
+            for (auto option : Record::statuses) items.emplace_back(option.label);
+            return ComboBox(std::move(items), { .selected = static_cast<std::size_t>(value.status) });
+        }
+        else return ComboBox({});
     }
 
     static ComboBox selector(const std::vector<std::string>& names, const std::string& value) {
@@ -75,12 +79,16 @@ struct EntityEditor {
     virtual void save_fields() = 0;
 
     bool is_dirty() const {
-        return status.selected_index() != static_cast<std::size_t>(record.status) || fields_changed();
+        if constexpr (HasStatus<Record>) {
+            if (status.selected_index() != static_cast<std::size_t>(record.status)) return true;
+        }
+        return fields_changed();
     }
 
     bool apply_changes() {
         if (!is_dirty() || !is_valid()) return false;
-        record.status = static_cast<decltype(record.status)>(status.selected_index());
+        if constexpr (HasStatus<Record>)
+            record.status = static_cast<decltype(record.status)>(status.selected_index());
         save_fields();
         return true;
     }

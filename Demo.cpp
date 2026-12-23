@@ -1,4 +1,5 @@
 #include "qui.hpp"
+#include "demo/inventory_view.hpp"
 #include "demo/invoices_view.hpp"
 #include "demo/orders_view.hpp"
 
@@ -169,7 +170,27 @@ int main(int argc, char** argv) {
         });
     }
 
-    const std::string products[] = { "Notebook", "Pen", "Desk lamp", "Folder", "Pencil", "Marker" };
+    std::vector<Article> inventory_data = {
+        // EAN-13, name, height/width/depth (mm), weight (g), free quantity, allocated quantity
+        { "2000000000015", "A5 ruled notebook", 210, 148, 12, 240, 40, 8 },
+        { "2000000000022", "Blue ballpoint pen", 145, 12, 10, 9.5, 300, 25 },
+        { "2000000000039", "Adjustable desk lamp", 420, 160, 280, 1250, 1, 0 },
+        { "2000000000046", "A4 document folder", 320, 240, 25, 175, 60, 13 },
+        { "2000000000053", "HB pencil", 175, 7, 7, 6, 220, 30 },
+        { "2000000000060", "Black permanent marker", 140, 18, 18, 22, 0, 0 },
+        { "2000000000077", "Cork desk mat", 3, 800, 400, 460, 7, 5 },
+        { "2000000000084", "Mesh pen holder", 100, 85, 85, 115, 40, 4 },
+        { "2000000000091", "Desktop stapler", 55, 36, 155, 210, 24, 0 },
+        { "2000000000107", "A4 paper ream", 50, 210, 297, 2500, 80, 16 },
+        { "2000000000114", "Yellow sticky notes", 10, 76, 76, 45, 130, 24 },
+        { "2000000000121", "Steel ruler", 2, 310, 30, 72, 30, 9 },
+        { "2000000000138", "Laptop stand", 145, 260, 225, 850, 5, 3 },
+        { "2000000000145", "Two-tier letter tray", 130, 255, 340, 620, 10, 7 },
+        { "2000000000152", "Whiteboard eraser", 35, 120, 55, 65, 25, 2 },
+        { "2000000000169", "Pocket calculator", 118, 70, 9, 58, 25, 6 },
+        { "2000000000176", "Folding bookends", 180, 125, 110, 340, 0, 6 },
+        { "2000000000183", "Archive box", 280, 350, 420, 490, 48, 12 },
+    };
     std::vector<Order> orders_data;
     for (int i = 0; i < 100; ++i) {
         using namespace std::chrono;
@@ -183,11 +204,12 @@ int main(int argc, char** argv) {
             .recipient_name = recipient.name,
         };
         if (order.status == OrderStatus::Allocated) order.activated_at = order.received_at + 45min;
-        for (int j = 0; j <= i % 5; ++j)
-            order.items.push_back({ products[(i + j) % std::size(products)], 1u + (i + j) % 8 });
+        for (int j = 0; j <= i % 10; ++j)
+            order.items.push_back({ inventory_data[(i + j) % inventory_data.size()].number, 1u + (i + j) % 8 });
         orders_data.push_back(std::move(order));
     }
 
+    InventoryView inventory(std::move(inventory_data));
     TabView tab_view;
     tab_view.set_fallback(placeholder_tab, [&](const std::string& name) {
         tab_title.content = name;
@@ -196,7 +218,8 @@ int main(int argc, char** argv) {
         });
     tab_view.add("Invoices", InvoicesView(std::move(invoices_data),
         { .customers = std::move(customers), .services = std::move(services) }));
-    tab_view.add("Orders", OrdersView(std::move(orders_data)));
+    tab_view.add("Orders", OrdersView(std::move(orders_data), { .inventory = &inventory }));
+    tab_view.add("Inventory", inventory);
 
     auto logout = [&]() {
         textbox_username.clear();
@@ -220,6 +243,7 @@ int main(int argc, char** argv) {
             IconedText(Lucide::file_text, "Documents"),
             IconedText(Lucide::receipt_text, "Invoices"),
             IconedText(Lucide::shopping_cart, "Orders"),
+            IconedText(Lucide::shelving_unit, "Inventory"),
             ContextMenuFolder(IconedText(Lucide::folder, "Reports"), {
                 IconedText(Lucide::chart_line, "Revenue"),
                 IconedText(Lucide::chart_pie, "Sales by service"),

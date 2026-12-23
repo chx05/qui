@@ -1,4 +1,5 @@
 #include "../qui.hpp"
+#include "../demo/inventory_view.hpp"
 #include "../demo/invoice_editor.hpp"
 #include "../demo/invoices_view.hpp"
 #include "../demo/orders_view.hpp"
@@ -235,16 +236,128 @@ static void check_invoices() {
     assert(view.refresh().paid_count == 0 && view.cards.grid().children.empty());
 }
 
+static void check_quantity_pair(const qui::HorizontalList& row, const char* first, const char* separator, const char* last) {
+    using namespace qui;
+    assert(row.children.size() == 3);
+    const auto& left = dynamic_cast<BoldText&>(*row.children[0]);
+    const auto& middle = dynamic_cast<BoldText&>(*row.children[1]);
+    const auto& right = dynamic_cast<BoldText&>(*row.children[2]);
+    assert(left.content == first && middle.content == separator && right.content == last);
+    assert(left.options.bold && middle.options.bold && right.options.bold);
+    assert(left.options.profile == Profile::Text && middle.options.profile == Profile::TextDisabled
+        && right.options.profile == Profile::Text);
+}
+
+static void check_article_footer(const demo::ArticleCard& card, const char* first, const char* separator, const char* last) {
+    const auto footer = card.footer();
+    const auto& aligned = dynamic_cast<qui::Aligned&>(*footer);
+    assert(aligned.options.align == qui::Align::End);
+    check_quantity_pair(dynamic_cast<qui::HorizontalList&>(*aligned.child), first, separator, last);
+}
+
+static void check_inventory() {
+    using namespace demo;
+    const Article sample{ "2000000000015", "Desk tray", 100, 200, 300, 450, 1, 37 };
+    assert(sample.volume_dm3() == 6.0);
+    assert(sample.to_quoted_row() == R"("2000000000015","Desk tray","100","200","300","6","450","1","37")");
+    InventoryView view({ sample, { "2000000000022", "Pen", 145, 12, 10, 9.5, 0 } });
+    assert(view.refresh().controls(view.masks, 500).get() == &view.masks);
+    auto& base = dynamic_cast<ArticleCard&>(*view.cards.grid().children.front());
+    auto& article = base.record;
+    assert(!base.options.accent_profile);
+    base.with_layout([](VerticalList& body) {
+        assert(dynamic_cast<Text&>(*body.children.front()).content == "#2000000000015");
+    });
+    auto fields = base.details();
+    assert(fields.children.size() == 1 && dynamic_cast<IconedText&>(*fields.children.front()).content == "Desk tray");
+    check_article_footer(base, "1", "+", "37");
+    check_article_footer(dynamic_cast<ArticleCard&>(*view.cards.grid().children.back()), "0", "+", "0");
+    assert(matches_article(article, "1 + 37") && matches_article(article, "37"));
+    assert(matches_article(article, article.number) && matches_article(article, "#2000000000015"));
+    view.search.content = "TRAY";
+    view.search.update(0, true);
+    view.masks.select(1);
+    view.refresh();
+    assert(view.cards.grid().children.size() == 1 && view.masks.selected_item()->text() == "Detailed");
+    auto& detailed = dynamic_cast<DetailedArticleCard&>(*view.cards.grid().children.front());
+    assert(&detailed.record == &article);
+    check_article_footer(detailed, "1", "+", "37");
+    fields = detailed.details();
+    assert(fields.children.size() == 6);
+    std::size_t row = 1;
+    for (auto expected : { "100 mm", "200 mm", "300 mm", "6 dm\xC2\xB3", "450 gr" }) {
+        const auto& measurement = dynamic_cast<SplitRow&>(*fields.children[row++]);
+        assert(dynamic_cast<Text&>(*measurement.right).content == expected);
+    }
+
+    view.handle_menu_action(article, "modify");
+    auto& editor = *view.editor;
+    auto form = editor.fields();
+    assert(!editor.is_dirty() && editor.is_valid() && form.children.size() == 6);
+    const auto& stock = dynamic_cast<VerticalList&>(*form.children.back());
+    check_quantity_pair(dynamic_cast<HorizontalList&>(*stock.children.back()), "1", "+", "37");
+    assert(editor.height.unit.text() == "mm" && editor.weight.unit.text() == "gr");
+    assert(MeasurementBox("mm", 0.00001).value() == 0.00001);
+    editor.name.content = "  ";
+    assert(!editor.apply_changes());
+    editor.name.content = "Letter holder";
+    for (auto invalid : { "", "-1", "0", "1.2,3", "10 mm" }) {
+        editor.height.content = invalid;
+        assert(!editor.is_valid() && !editor.apply_changes() && article.name == sample.name);
+    }
+    editor.height.content = "50,5";
+    editor.width.content = "100";
+    editor.depth.content = "200";
+    editor.weight.content = "201.5";
+    assert(editor.apply_changes() && !editor.is_dirty());
+    assert(article.volume_dm3() == 1.01 && article.weight_g == 201.5 && article.name == "Letter holder");
+    assert(article.number == sample.number && article.free_qty == sample.free_qty
+        && article.allocated_qty == sample.allocated_qty);
+    view.invalidate_records();
+    view.refresh();
+    assert(view.cards.grid().children.empty());
+}
+
+static void check_order_articles() {
+    using namespace demo;
+    InventoryView inventory({ { "A", "Tray" },
+        { .number = "B", .name = "Pen", .free_qty = 325, .allocated_qty = 42 }, { "C", "Lamp" } });
+    inventory.search.content = "Lamp";
+    inventory.search.update(0, true);
+    inventory.refresh();
+    assert(inventory.cards.grid().children.size() == 1);
+    OrdersView view({ Order{ .items = { { "B", 3 }, { "A", 1 }, { "B", 2 }, { "D", 4 } } } },
+        { .inventory = &inventory });
+    auto& order = view.rows.front().record;
+    view.handle_menu_action(order, "modify");
+    auto check = [&](std::size_t index, const char* number, const char* name, const char* requested, const char* actual) {
+        const auto& cards = view.editor->article_grid.grid().children;
+        assert(cards.size() == 3);
+        const auto& card = dynamic_cast<OrderArticleCard&>(*cards[index]);
+        assert(card.record.number == number && card.record.name == name && !card.card_options.context_menu);
+        check_article_footer(card, requested, "/", actual);
+    };
+    check(0, "B", "Pen", "5", "325");
+    check(1, "A", "Tray", "1", "0");
+    check(2, "D", "Not in inventory", "4", "-");
+    assert(!view.editor->is_dirty() && order.items.size() == 4);
+    inventory.delete_record(inventory.rows.front().record);
+    view.handle_menu_action(order, "modify");
+    check(1, "A", "Not in inventory", "1", "-");
+    Order empty;
+    assert(OrderEditor(empty, &inventory).article_grid.grid().children.empty());
+}
+
 static void check_orders() {
     using namespace demo;
     using namespace std::chrono;
     const auto received = sys_days{ 2026y/May/12 } + 9h + 17min + 42s;
     const Order first{ "ORD-42", OrderStatus::Inactive, received, std::nullopt,
-        { { "Pen", 3 }, { "Notebook", 9 } }, "Via Roma 1", "alex@example.com", "Alex" };
+        { { "2000000000022", 3 }, { "2000000000015", 9 } }, "Via Roma 1", "alex@example.com", "Alex" };
     assert(first.items.size() == 2 && first.total_pieces() == 12 && Order{}.total_pieces() == 0);
     assert(first.to_quoted_row() ==
-        R"("ORD-42","Inactive","2026-05-12 09:17","","3 x Pen\n9 x Notebook","Via Roma 1","alex@example.com","Alex")");
-    for (auto query : { "#ord-42", "INACTIVE", "09:17", "not activated", "Notebook", "roma", "@EXAMPLE", "alex" })
+        R"("ORD-42","Inactive","2026-05-12 09:17","","3 x 2000000000022\n9 x 2000000000015","Via Roma 1","alex@example.com","Alex")");
+    for (auto query : { "#ord-42", "INACTIVE", "09:17", "not activated", "2000000000015", "#2000000000022", "roma", "@EXAMPLE", "alex" })
         assert(matches_order(first, query));
     assert(!matches_order(first, "Allocated") && !matches_order(first, "active"));
     OrdersView initial({ first, { "ORD-43", OrderStatus::Allocated, received, received + 1h } },
@@ -257,7 +370,7 @@ static void check_orders() {
     const auto footer = base.footer();
     const auto& summary = dynamic_cast<SplitRow&>(*footer);
     assert(dynamic_cast<IconedText&>(*summary.left).content == "2 items");
-    assert(dynamic_cast<BoldText&>(*summary.right).content == "12 pieces");
+    assert(dynamic_cast<BoldText&>(*summary.right).content == "12 pcs");
     auto& order = base.order;
     view.search.content = "inactive";
     view.search.update(0, true);
@@ -276,7 +389,7 @@ static void check_orders() {
 
     view.handle_menu_action(order, "modify");
     auto& editor = *view.editor;
-    assert(!editor.is_dirty() && editor.is_valid() && editor.fields().children.size() == 6);
+    assert(!editor.is_dirty() && editor.is_valid() && editor.order_fields().children.size() == 6);
     assert(editor.activated_at.allow_empty && editor.activated_at.options.hint == Order::not_activated);
     editor.activated_at.content = "2026-";
     assert(editor.is_dirty() && !editor.is_valid() && !editor.apply_changes());
@@ -311,7 +424,9 @@ int main() {
     check_unit_boxes();
     check_date_time_box();
     check_invoices();
+    check_order_articles();
     check_orders();
+    check_inventory();
 
     qui::apply_theme({}, 1.5f);
     const float rounding = qui::get_style().window_rounding;

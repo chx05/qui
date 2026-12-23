@@ -145,6 +145,9 @@
     <ClInclude Include="demo\entity_card.hpp" />
     <ClInclude Include="demo\entity_editor.hpp" />
     <ClInclude Include="demo\entity_view.hpp" />
+    <ClInclude Include="demo\article_card.hpp" />
+    <ClInclude Include="demo\article_editor.hpp" />
+    <ClInclude Include="demo\inventory_view.hpp" />
     <ClInclude Include="demo\order_card.hpp" />
     <ClInclude Include="demo\order_editor.hpp" />
     <ClInclude Include="demo\orders_view.hpp" />

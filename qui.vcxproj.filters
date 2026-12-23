@@ -50,6 +50,15 @@
     <ClInclude Include="demo\entity_view.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="demo\article_card.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="demo\article_editor.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="demo\inventory_view.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="demo\order_card.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>

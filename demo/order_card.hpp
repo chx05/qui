@@ -20,7 +20,7 @@ enum class OrderStatus {
 };
 
 struct OrderItem {
-    std::string name;
+    std::string article_code;
     unsigned quantity = 1;
 };
 
@@ -62,7 +62,7 @@ struct Order {
         std::string out;
         for (const auto& item : items) {
             if (!out.empty()) out += '\n';
-            out += std::format("{} x {}", item.quantity, item.name);
+            out += std::format("{} x {}", item.quantity, item.article_code);
         }
         return out;
     }
@@ -97,11 +97,10 @@ struct OrderCard : EntityCard<Order> {
 
     Child footer() const override {
         const auto count = order.items.size();
-        const auto pieces = order.total_pieces();
         return make_child(SplitRow(
             IconedText(Lucide::boxes, std::format("{} {}", count, count == 1 ? "item" : "items"),
                 { .profile = Profile::TextDisabled }),
-            BoldText(std::format("{}{}", pieces, "pz"), { .size = TextSize::Title })));
+            BoldText(format_pieces(order.total_pieces()), { .size = TextSize::Title })));
     }
 };
 

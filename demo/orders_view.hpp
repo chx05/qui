@@ -2,6 +2,7 @@
 
 #include "../qui.hpp"
 #include "entity_view.hpp"
+#include "inventory_view.hpp"
 #include "order_card.hpp"
 #include "order_editor.hpp"
 
@@ -21,7 +22,7 @@ inline bool matches_order(const Order& order, std::string_view query) {
         || search.contains(std::to_string(order.items.size())) || search.contains(std::to_string(order.total_pieces())))
         return true;
     for (const auto& item : order.items)
-        if (search.contains(item.name) || search.contains(std::to_string(item.quantity))) return true;
+        if (search.contains(format_code(item.article_code)) || search.contains(std::to_string(item.quantity))) return true;
     return false;
 }
 
@@ -57,9 +58,10 @@ struct OrdersViewOptions {
     float gap = 16.0f;
     unsigned search_debounce_ms = 500;
     bool search_require_enter = false;
+    const InventoryView* inventory = nullptr;
 
     void open_editor(std::optional<OrderEditor>& editor, Order& order) const {
-        editor.emplace(order);
+        editor.emplace(order, inventory);
     }
 };
 

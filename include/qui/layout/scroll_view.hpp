@@ -22,6 +22,8 @@ namespace qui {
         float wheel_speed = 48.0f;
         bool expand_x = true;
         bool expand_y = true;
+        // Keep clipping and padding, but give the viewport height to a child that handles scrolling.
+        bool scrollable = true;
     };
 
     struct ScrollView : Component {
@@ -61,8 +63,7 @@ namespace qui {
             const float inner_w = std::max(0.0f, bounds.width - pad * 2.0f);
             const float view_h = std::max(0.0f, bounds.height - pad * 2.0f);
 
-            const LayoutSize sz = content ? content->measure(inner_w, FLT_MAX) : LayoutSize{};
-            content_h = sz.height;
+            content_h = options.scrollable && content ? content->measure(inner_w, FLT_MAX).height : view_h;
             const float max_scroll = std::max(0.0f, content_h - view_h);
 
             if (is_rect_hovered(bounds) && max_scroll > 0.5f) {

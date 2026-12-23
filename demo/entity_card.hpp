@@ -4,6 +4,8 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <format>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -43,6 +45,10 @@ inline std::string format_code(const std::string& number) {
     return number.starts_with('#') ? number : "#" + number;
 }
 
+inline std::string format_pieces(std::uint64_t pieces) {
+    return std::format("{} {}", pieces, pieces == 1 ? "pc" : "pcs");
+}
+
 inline std::string format_datetime(std::chrono::sys_seconds value) {
     static const DateTimeFormat format;
     return format.format(value);
@@ -53,6 +59,14 @@ struct StatusOption {
     Profile profile;
 };
 
+template <typename Record>
+concept HasStatus = requires(const Record& record) {
+    record.status;
+    Record::statuses;
+    record.status_info();
+    record.next_status();
+};
+
 // Use the same definitions in the Copy folder and when dispatching its selection.
 template <typename Record>
 struct CopyField {
@@ -60,6 +74,7 @@ struct CopyField {
     const char* label;
     const char* key;
     std::string (*read)(const Record&);
+    const char* unit = nullptr;
 };
 
 template <typename Record>
@@ -75,16 +90,18 @@ struct EntityMenu {
             copy.add(IconedText(field.icon, field.label), field.key);
         copy.add(IconedText(Lucide::clipboard_list, "All"), "all");
 
-        const auto next = Record::statuses[static_cast<std::size_t>(record.next_status())];
         menu = ContextMenu{
             ContextMenuFolder(IconedText(Lucide::copy, "Copy"), std::move(copy)),
-            ContextMenuSeparator{},
-            ContextMenuItem(IconedText(next.profile == Profile::Success ? Lucide::circle_check : Lucide::circle_minus,
-                std::string("Mark as ") + next.label), "status"),
-            ContextMenuItem(IconedText(Lucide::pencil, "Modify"), "modify"),
-            ContextMenuSeparator{},
-            ContextMenuItem(IconedText(Lucide::trash_2, "Delete", { .profile = Profile::Error }), "delete")
+            ContextMenuSeparator{}
         };
+        if constexpr (HasStatus<Record>) {
+            const auto next = Record::statuses[static_cast<std::size_t>(record.next_status())];
+            menu.add(IconedText(next.profile == Profile::Success ? Lucide::circle_check : Lucide::circle_minus,
+                std::string("Mark as ") + next.label), "status");
+        }
+        menu.add(IconedText(Lucide::pencil, "Modify"), "modify");
+        menu.add(ContextMenuSeparator{});
+        menu.add(IconedText(Lucide::trash_2, "Delete", { .profile = Profile::Error }), "delete");
         menu.open_at(GetMousePosition());
     }
 
@@ -113,16 +130,17 @@ struct EntityCard : Card {
     EntityCardOptions<Record> card_options;
 
     explicit EntityCard(Record& value, EntityCardOptions<Record> opts = {})
-        : Card({ .accent_profile = value.status_info().profile }), record(value), card_options(opts) {}
+        : record(value), card_options(opts) {
+        if constexpr (HasStatus<Record>) options.accent_profile = record.status_info().profile;
+    }
 
     void on_hover() override {
         Card::on_hover();
-        const Rgba badge_color = g_style.color(profile_to_color_slot(record.status_info().profile));
-        draw_border = Rgba::lerp(draw_border, badge_color, hover_anim);
+        draw_border = Rgba::lerp(draw_border, draw_accent, hover_anim);
     }
 
     void render(Rectangle bounds) override {
-        options.accent_profile = record.status_info().profile;
+        if constexpr (HasStatus<Record>) options.accent_profile = record.status_info().profile;
         Card::render(bounds);
     }
 
@@ -149,15 +167,21 @@ struct EntityCard : Card {
     template <typename Fn>
     decltype(auto) with_layout(Fn&& fn) const {
         Text number(record.formatted_number(), { .size = TextSize::SuperRegular, .bold = true });
-        const auto status = record.status_info();
-        Badge badge(status.label, { .profile = status.profile, .dot = true });
-        SplitRow header(number, badge);
         auto fields = details();
         auto summary = footer();
         Divider divider;
-        VerticalList body({ .gap = 12.0f, .align = Align::Stretch },
-            header, fields, Spacer::flex(), divider, *summary);
-        return fn(body);
+        auto layout = [&](Component& heading) -> decltype(auto) {
+            VerticalList body({ .gap = 12.0f, .align = Align::Stretch },
+                heading, fields, Spacer::flex(), divider, *summary);
+            return fn(body);
+        };
+        if constexpr (HasStatus<Record>) {
+            const auto status = record.status_info();
+            Badge badge(status.label, { .profile = status.profile, .dot = true });
+            SplitRow header(number, badge);
+            return layout(header);
+        }
+        else return layout(number);
     }
 };
 

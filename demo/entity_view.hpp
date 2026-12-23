@@ -72,6 +72,11 @@ Child status_controls(ComboBox& masks, float width, Badges... badges) {
     return make_child(HorizontalList({ .gap = 8.0f, .align = Align::Center }, masks, std::move(badges)...));
 }
 
+struct NoTotals {
+    void add(const auto&) {}
+    Child controls(ComboBox& masks, float) const { return make_child(masks); }
+};
+
 template <typename Options>
 struct EntityView : Component {
     using Record = typename Options::Record;
@@ -140,8 +145,10 @@ struct EntityView : Component {
 
     void handle_menu_action(Record& record, std::string_view key) {
         if (key == "status") {
-            record.status = record.next_status();
-            dirty = true;
+            if constexpr (HasStatus<Record>) {
+                record.status = record.next_status();
+                dirty = true;
+            }
         }
         else if (key == "modify" || key == "delete") {
             *context_menu = {};
