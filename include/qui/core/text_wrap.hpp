@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../backend/fonts.hpp"
+#include "../backend/raylib_api.hpp"
 #include "../backend/ui_font.hpp"
 
 #include <cstddef>
@@ -32,12 +33,33 @@ namespace qui {
             if (*p == ' ') ++p;
 
             std::string candidate = current_line.empty() ? word : (current_line + " " + word);
-            if (!current_line.empty() && detail::measure_ui_text(font, candidate.c_str(), font_size).x > max_w) {
-                lines.push_back(current_line);
-                current_line = std::move(word);
-            }
-            else {
+            if (detail::measure_ui_text(font, candidate.c_str(), font_size).x <= max_w) {
                 current_line = std::move(candidate);
+                continue;
+            }
+            if (!current_line.empty()) {
+                lines.push_back(std::move(current_line));
+                current_line.clear();
+                if (detail::measure_ui_text(font, word.c_str(), font_size).x <= max_w) {
+                    current_line = std::move(word);
+                    continue;
+                }
+            }
+
+            // An unbroken value (e.g. an email address) may exceed even an empty line.
+            float width = 0.0f;
+            for (const char* ch = word.c_str(); *ch;) {
+                int bytes = 0;
+                GetCodepointNext(ch, &bytes);
+                const float advance = detail::measure_ui_text(font, std::string(ch, bytes).c_str(), font_size).x;
+                if (!current_line.empty() && width + advance > max_w) {
+                    lines.push_back(std::move(current_line));
+                    current_line.clear();
+                    width = 0.0f;
+                }
+                current_line.append(ch, bytes);
+                width += advance;
+                ch += bytes;
             }
         }
         if (!current_line.empty() || lines.empty()) lines.push_back(std::move(current_line));

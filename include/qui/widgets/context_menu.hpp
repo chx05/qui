@@ -378,7 +378,7 @@ namespace qui {
         static void draw_tree(const View& view, const Row& row, Rectangle r, float alpha) {
             const float s = g_ctx.dpi_scale * view.scale;
             const float fb = detail::get_fb_scale();
-            const Color line = g_style.color(ColorSlot::TextDisabled).with_alpha(0.58f * alpha).to_color();
+            const Color line = g_style.color(ColorSlot::TextDisabled).with_alpha(0.32f * alpha).to_color();
             const float inset = 14.0f * s;
             const float t = std::max(1.0f, std::round(1.2f * s * fb)) / fb;
             const float ht = t * 0.5f;

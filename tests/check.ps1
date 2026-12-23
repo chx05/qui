@@ -12,6 +12,7 @@ try {
 
     # Compile each header as a separate translation unit to catch missing includes.
     $headers = (Get-ChildItem include\qui -Recurse -Filter *.hpp).FullName
+    $headers += (Get-ChildItem demo -Filter *.hpp).FullName
     cl.exe @flags /Zs /TP /MP4 @headers qui.hpp
     if ($LASTEXITCODE) { throw 'Standalone header check failed.' }
 

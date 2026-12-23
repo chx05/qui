@@ -1,8 +1,12 @@
 #include "qui.hpp"
 #include "demo/invoices_view.hpp"
+#include "demo/orders_view.hpp"
 
 #include <chrono>
 #include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
 
 // Export from one translation unit in the executable. Define QUI_SYSTEM_GPU
 // to leave adapter selection entirely to Windows and the driver.
@@ -139,9 +143,19 @@ int main(int argc, char** argv) {
     std::vector<std::string> services = {
         "Web Development", "Brand Identity", "Mobile App Design", "SEO Audit", "Cloud Hosting"
     };
-    std::vector<std::string> customers = {
-        "Giulia Rossi", "Luca Conti", "Elena Bianchi", "Marco Costa", "Sara Greco", "Andrea Ricci"
+    struct Recipient {
+        std::string name, address, email;
     };
+    const Recipient recipients[] = {
+        { "Giulia Rossi", "Via Roma 18, Milano", "giulia.rossi@example.com" },
+        { "Luca Conti", "Via Dante 7, Torino", "luca.conti@example.com" },
+        { "Elena Bianchi", "Via Garibaldi 32, Bologna", "elena.bianchi@example.com" },
+        { "Marco Costa", "Via Mazzini 41, Padova", "marco.costa@example.com" },
+        { "Sara Greco", "Via Verdi 9, Firenze", "sara.greco@example.com" },
+        { "Andrea Ricci", "Via San Felice 24, Verona", "andrea.ricci@example.com" },
+    };
+    std::vector<std::string> customers;
+    for (const auto& recipient : recipients) customers.push_back(recipient.name);
     std::vector<Invoice> invoices_data;
     for (int i = 0; i < 100; ++i) {
         using namespace std::chrono;
@@ -155,6 +169,25 @@ int main(int argc, char** argv) {
         });
     }
 
+    const std::string products[] = { "Notebook", "Pen", "Desk lamp", "Folder", "Pencil", "Marker" };
+    std::vector<Order> orders_data;
+    for (int i = 0; i < 100; ++i) {
+        using namespace std::chrono;
+        const auto& recipient = recipients[i % std::size(recipients)];
+        Order order{
+            .number = "ORD-" + std::to_string(1000 + i),
+            .status = i % 3 ? OrderStatus::Allocated : OrderStatus::Inactive,
+            .received_at = sys_days{ 2026y/May/1 } + days{ i / 4 } + 8h + (i % 4) * 90min,
+            .recipient_address = recipient.address,
+            .recipient_email = recipient.email,
+            .recipient_name = recipient.name,
+        };
+        if (order.status == OrderStatus::Allocated) order.activated_at = order.received_at + 45min;
+        for (int j = 0; j <= i % 5; ++j)
+            order.items.push_back({ products[(i + j) % std::size(products)], 1u + (i + j) % 8 });
+        orders_data.push_back(std::move(order));
+    }
+
     TabView tab_view;
     tab_view.set_fallback(placeholder_tab, [&](const std::string& name) {
         tab_title.content = name;
@@ -163,6 +196,7 @@ int main(int argc, char** argv) {
         });
     tab_view.add("Invoices", InvoicesView(std::move(invoices_data),
         { .customers = std::move(customers), .services = std::move(services) }));
+    tab_view.add("Orders", OrdersView(std::move(orders_data)));
 
     auto logout = [&]() {
         textbox_username.clear();
@@ -185,6 +219,7 @@ int main(int argc, char** argv) {
             IconedText(Lucide::briefcase_business, "Services"),
             IconedText(Lucide::file_text, "Documents"),
             IconedText(Lucide::receipt_text, "Invoices"),
+            IconedText(Lucide::shopping_cart, "Orders"),
             ContextMenuFolder(IconedText(Lucide::folder, "Reports"), {
                 IconedText(Lucide::chart_line, "Revenue"),
                 IconedText(Lucide::chart_pie, "Sales by service"),

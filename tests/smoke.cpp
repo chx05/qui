@@ -1,6 +1,7 @@
 #include "../qui.hpp"
 #include "../demo/invoice_editor.hpp"
 #include "../demo/invoices_view.hpp"
+#include "../demo/orders_view.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -8,6 +9,16 @@
 #include <string_view>
 
 void check_modules(qui::UiContext& context);
+
+static void check_wrapping() {
+    GlyphInfo glyphs[] = { { '?', 0, 0, 5 }, { 'a', 0, 0, 5 }, { 0xe9, 0, 0, 5 } };
+    Rectangle rects[3]{};
+    qui::detail::UiFont font{ .font = { .baseSize = 10, .glyphCount = 3,
+        .texture = { .id = 1 }, .recs = rects, .glyphs = glyphs } };
+    const auto lines = qui::wrap_text_lines(font, "a a\xc3\xa9" "aaa", 10, 10);
+    assert(lines.size() == 4 && lines[0] == "a" && lines[1] == "a\xc3\xa9");
+    assert(lines[2] == "aa" && lines[3] == "a");
+}
 
 static void check_search() {
     int calls = 0;
@@ -151,7 +162,6 @@ static void check_invoices() {
     assert(view.refresh().paid_total == 32 && view.refresh().unpaid_count == 0);
     assert(view.cards.scroll.scroll_y == 0 && view.cards.grid().children.size() == 1);
     auto& card = dynamic_cast<InvoiceCard&>(*view.cards.grid().children.front());
-    card.on_click();
     assert(card.invoice.status == InvoiceStatus::Paid && view.refresh().paid_count == 1);
     view.handle_menu_action(card.invoice, "status");
     assert(view.refresh().paid_count == 0 && view.cards.grid().children.empty());
@@ -173,7 +183,6 @@ static void check_invoices() {
     auto& detailed = dynamic_cast<DetailedInvoiceCard&>(*view.cards.grid().children.front());
     assert(detailed.invoice.customer == first.customer && detailed.invoice.issued_at == first.issued_at);
     assert(view.cards.grid().measure(400, 500).height > base_height);
-    detailed.on_click();
     assert(detailed.invoice.status == InvoiceStatus::Unpaid);
     view.handle_menu_action(detailed.invoice, "status");
     view.masks.select(0);
@@ -226,12 +235,83 @@ static void check_invoices() {
     assert(view.refresh().paid_count == 0 && view.cards.grid().children.empty());
 }
 
+static void check_orders() {
+    using namespace demo;
+    using namespace std::chrono;
+    const auto received = sys_days{ 2026y/May/12 } + 9h + 17min + 42s;
+    const Order first{ "ORD-42", OrderStatus::Inactive, received, std::nullopt,
+        { { "Pen", 3 }, { "Notebook", 9 } }, "Via Roma 1", "alex@example.com", "Alex" };
+    assert(first.items.size() == 2 && first.total_pieces() == 12 && Order{}.total_pieces() == 0);
+    assert(first.to_quoted_row() ==
+        R"("ORD-42","Inactive","2026-05-12 09:17","","3 x Pen\n9 x Notebook","Via Roma 1","alex@example.com","Alex")");
+    for (auto query : { "#ord-42", "INACTIVE", "09:17", "not activated", "Notebook", "roma", "@EXAMPLE", "alex" })
+        assert(matches_order(first, query));
+    assert(!matches_order(first, "Allocated") && !matches_order(first, "active"));
+    OrdersView initial({ first, { "ORD-43", OrderStatus::Allocated, received, received + 1h } },
+        { .search_require_enter = true });
+    OrdersView view(std::move(initial));
+    assert(view.refresh().inactive_count == 1 && view.refresh().allocated_count == 1);
+    assert(view.cards.grid().children.size() == 2 && view.masks.selected_item()->text() == "Base");
+    auto& base = dynamic_cast<OrderCard&>(*view.cards.grid().children.front());
+    assert(base.details().children.size() == 1 && base.order.recipient_name == "Alex");
+    const auto footer = base.footer();
+    const auto& summary = dynamic_cast<SplitRow&>(*footer);
+    assert(dynamic_cast<IconedText&>(*summary.left).content == "2 items");
+    assert(dynamic_cast<BoldText&>(*summary.right).content == "12 pieces");
+    auto& order = base.order;
+    view.search.content = "inactive";
+    view.search.update(0, true);
+    view.masks.select(1);
+    assert(view.refresh().allocated_count == 0 && view.cards.grid().children.size() == 1);
+    auto& detailed = dynamic_cast<DetailedOrderCard&>(*view.cards.grid().children.front());
+    const auto details = detailed.details();
+    assert(details.children.size() == 5 && &detailed.order == &order);
+    assert(dynamic_cast<IconedText&>(*details.children.back()).content == Order::not_activated);
+    view.handle_menu_action(order, "status");
+    assert(view.refresh().inactive_count == 0 && view.cards.grid().children.empty());
+    assert(order.status == OrderStatus::Allocated && !order.activated_at);
+    view.search.clear();
+    view.search.update(1, true);
+    assert(view.refresh().allocated_count == 2);
+
+    view.handle_menu_action(order, "modify");
+    auto& editor = *view.editor;
+    assert(!editor.is_dirty() && editor.is_valid() && editor.fields().children.size() == 6);
+    assert(editor.activated_at.allow_empty && editor.activated_at.options.hint == Order::not_activated);
+    editor.activated_at.content = "2026-";
+    assert(editor.is_dirty() && !editor.is_valid() && !editor.apply_changes());
+    editor.recipient_address.content = "Via Dante 7";
+    editor.recipient_email.content = "clara@example.com";
+    editor.recipient_name.content = "Clara";
+    editor.activated_at.content = "2026-05-12 22:54";
+    editor.received_at.clear();
+    assert(!editor.apply_changes() && order.recipient_name == "Alex" && !order.activated_at);
+    editor.received_at.set_value(received);
+    assert(editor.apply_changes() && !editor.is_dirty());
+    assert(order.received_at == received && matches_order(order, "22:54"));
+    assert(order.recipient_name == "Clara" && order.recipient_address == "Via Dante 7");
+    assert(order.recipient_email == "clara@example.com" && order.number == first.number);
+    assert(order.formatted_items() == first.formatted_items());
+    editor.activated_at.clear();
+    editor.status.select(0);
+    assert(editor.apply_changes() && !order.activated_at && order.status == OrderStatus::Inactive);
+    view.invalidate_records();
+    assert(view.refresh().inactive_count == 1 && view.refresh().allocated_count == 1);
+    view.handle_menu_action(order, "delete");
+    assert(view.pending_delete == &order && view.confirmation.message == "Delete order #ORD-42?");
+    view.delete_record(order);
+    assert(!view.editor && !view.pending_delete && view.refresh().inactive_count == 0);
+    assert(view.cards.grid().children.size() == 1);
+}
+
 int main() {
     check_modules(qui::g_ctx);
+    check_wrapping();
     check_search();
     check_unit_boxes();
     check_date_time_box();
     check_invoices();
+    check_orders();
 
     qui::apply_theme({}, 1.5f);
     const float rounding = qui::get_style().window_rounding;

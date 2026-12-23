@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <string>
 #include <vector>
 
 namespace {
@@ -18,6 +19,7 @@ namespace {
     std::vector<Rectangle> controls;
     const char* paste = nullptr;
     const char* typed = "";
+    std::string clipboard;
 }
 
 namespace qui::detail {
@@ -46,6 +48,7 @@ namespace qui::detail {
 #define IsKeyPressed(key) (((key) == KEY_ESCAPE && event == Event::Escape) || ((key) == KEY_V && ::paste))
 #define IsKeyDown(key) ((key) == KEY_LEFT_CONTROL && ::paste)
 #define GetClipboardText() (::paste)
+#define SetClipboardText(value) (::clipboard = (value))
 #define GetCharPressed() (*::typed ? *::typed++ : 0)
 #define IsMouseButtonPressed(b) ((b) == MOUSE_BUTTON_LEFT ? event == Event::Press : event == Event::RightPress)
 #define IsMouseButtonDown(b) (IsMouseButtonPressed(b) || ((b) == MOUSE_BUTTON_LEFT && event == Event::Held))
@@ -57,6 +60,7 @@ namespace qui::detail {
 #include <qui/widgets/tabs_list.hpp>
 #include <qui/widgets/combo_box.hpp>
 #include "../demo/invoices_view.hpp"
+#include "../demo/orders_view.hpp"
 
 using namespace qui;
 
@@ -249,6 +253,87 @@ static void test_invoice_menu() {
     assert(!click(122) && actions.menu.is_open());
     choice = click(143);
     assert(choice && choice->key == "delete" && choice->label.text() == "Delete");
+}
+
+static void test_orders() {
+    using namespace demo;
+    using namespace std::chrono;
+    struct Dialogs : OrdersView {
+        using OrdersView::OrdersView;
+        void render(Rectangle bounds) override { render_dialogs(bounds); }
+    };
+    Dialogs view({ { "ORD-5", OrderStatus::Inactive, sys_days{ 2026y/May/1 }, std::nullopt,
+        { { "Pen", 5 }, { "Pad", 3 } }, "Via Roma 1", "alex@example.com", "Alex" } });
+    auto& card = dynamic_cast<OrderCard&>(*view.cards.grid().children.front());
+    auto& order = card.order;
+    const Rectangle bounds{ 0, 0, 640, 680 };
+    auto open = [&] {
+        mouse = { 10, 10 };
+        card.on_right_click();
+        assert(view.context_menu->target == &order);
+        view.context_menu->menu.animated = false;
+    };
+    auto choose = [&](float y) {
+        auto& menu = view.context_menu->menu;
+        frame(menu, bounds, { 65, y }, Event::Press);
+        frame(menu, bounds, { 65, y }, Event::Release);
+        return menu.take_selection();
+    };
+    float y = 61;
+    for (auto expected : { order.number, order.recipient_name, order.recipient_address,
+        order.recipient_email, order.formatted_items(), order.to_quoted_row() }) {
+        open();
+        assert(!choose(30));
+        auto choice = choose(y);
+        assert(choice);
+        view.handle_menu_action(order, choice->key);
+        assert(clipboard == expected);
+        y += 31;
+    }
+    open();
+    auto action = choose(71);
+    assert(action && action->label.text() == "Mark as Allocated");
+    view.handle_menu_action(order, action->key);
+    assert(view.refresh().allocated_count == 1);
+    open();
+    action = choose(71);
+    assert(action && action->label.text() == "Mark as Inactive");
+    open();
+    action = choose(102);
+    assert(action && action->key == "modify");
+    view.handle_menu_action(order, action->key);
+    auto settle = [&] { for (int i = 0; i < 10; ++i) frame(view, bounds, {}, Event::None); };
+    auto click = [&](Rectangle r) {
+        Vector2 p{ r.x + 8, r.y + 8 };
+        frame(view, bounds, p, Event::Press);
+        frame(view, bounds, p, Event::Release);
+    };
+    settle();
+    assert(controls.size() == 7 && !view.editor->is_dirty());
+    assert(view.editor->activated_at.unit.text().empty());
+    click(controls[2]);
+    assert(view.editor->activated_at.unit.text() == "UTC");
+    assert(view.editor->activated_at.options.hint == DateTimeFormat::default_pattern);
+    paste = "2026-05-02 12:45";
+    frame(view, bounds, {}, Event::None);
+    paste = nullptr;
+    assert(controls.size() == 8 && view.editor->is_dirty() && !order.activated_at);
+    view.editor->status.select(0);
+    click(controls.back());
+    settle();
+    assert(!view.editor && order.formatted_activated_at() == "2026-05-02 12:45");
+    assert(view.refresh().inactive_count == 1 && view.refresh().allocated_count == 0);
+    view.handle_menu_action(order, "modify");
+    settle();
+    view.editor->activated_at.clear();
+    frame(view, bounds, {}, Event::Escape);
+    assert(view.editor->discard.modal.open && order.activated_at);
+    assert(view.editor->discard.message == "Your changes to this order will be lost.");
+    settle();
+    click(controls.back());
+    settle();
+    settle();
+    assert(!view.editor && order.activated_at && !is_input_blocked());
 }
 
 static void test_invoice_dialogs() {
@@ -557,6 +642,7 @@ int main() {
     test_combo_box();
     test_invoice_menu();
     test_invoice_dialogs();
+    test_orders();
     test_unit_box_validation();
     test_neutral_button();
 }
