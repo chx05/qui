@@ -525,6 +525,15 @@ static void test_order_article_actions() {
     click(controls.back());
     settle();
     assert(!view.editor && order.formatted_items() == "1 x A\n4 x D" && inventory.rows.size() == 2);
+
+    Order empty_order;
+    OrderEditor empty_editor(empty_order);
+    OrderEditor::Columns empty_columns(empty_editor);
+    const auto& placeholder = dynamic_cast<const Aligned&>(*empty_columns.items.children.at(1));
+    assert(placeholder.options.align == Align::Center && placeholder.options.align_y == Align::Center);
+    assert(placeholder.expands_x() && placeholder.expands_y());
+    const auto& label = dynamic_cast<const Text&>(*placeholder.child);
+    assert(label.content == "Empty" && label.options.bold && label.options.profile == Profile::TextDisabled);
 }
 
 static void test_orders() {

@@ -187,7 +187,10 @@ struct OrderEditor : EntityEditor<Order> {
             const auto count = editor.article_grid.grid().selected_count();
             if (count) items.add(SplitRow(std::move(heading), Text(std::format("{} selected", count))));
             else items.add(std::move(heading));
-            if (editor.articles.empty()) items.add(Text("No articles", { .profile = Profile::TextDisabled }));
+            if (editor.articles.empty()) {
+                items.add(Aligned({ .align = Align::Center, .align_y = Align::Center, .expand_x = true, .expand_y = true },
+                    Text("Empty", { .profile = Profile::TextDisabled, .bold = true })));
+            }
             else items.add(editor.article_grid);
         }
 
