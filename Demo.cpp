@@ -263,8 +263,6 @@ int main(int argc, char** argv) {
         },
         });
 
-    tabs.options.context_menu.max_height = 336.0f;
-
     app.add_state("login_state",
         Window({ .mode = WindowMode::Card, .width = 280.0f },
             BoldText("Sign In", { .profile = Profile::TextDisabled }),

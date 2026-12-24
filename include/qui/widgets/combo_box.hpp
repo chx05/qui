@@ -83,6 +83,7 @@ namespace qui {
             for (float dx : { -4.5f, 4.5f })
                 detail::draw_sdf_line({ x + dx * s, y - 2 * s }, { x, y + 2.5f * s }, 1.6f * s, color);
 
+            menu.marked_index = options.selected;
             menu.render();
             if (auto choice = menu.take_selection()) select(std::stoull(choice->key));
         }

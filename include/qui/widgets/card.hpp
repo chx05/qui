@@ -11,9 +11,23 @@
 #include <algorithm>
 #include <optional>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 
 namespace qui {
+
+    struct CardSelection {
+        std::unordered_set<widget_id_t> ids;
+        widget_id_t right_clicked = 0;
+
+        void toggle(widget_id_t id) {
+            if (!ids.erase(id)) ids.insert(id);
+        }
+
+        bool allows_context_menu(widget_id_t id) const {
+            return ids.empty() || ids.contains(id);
+        }
+    };
 
     struct CardOptions {
         float padding = -1.0f;
@@ -60,6 +74,7 @@ namespace qui {
     struct Card : Component {
         Child content;
         CardOptions options;
+        CardSelection* selection = nullptr; // Borrowed only while rendering in a selectable grid.
         callback_t on_click_cb;
         callback_t on_right_click_cb;
 
@@ -100,9 +115,18 @@ namespace qui {
         virtual void on_hover() {
             draw_scale = 1.0f + hover_scale * hover_anim;
             draw_bg = Rgba::lerp(draw_bg, g_style.color(ColorSlot::CardBgHovered), hover_anim);
-            if (is_hovered && hover_cursor != MOUSE_CURSOR_DEFAULT) {
-                g_ctx.requested_cursor = hover_cursor;
+            if (is_hovered && (selection || hover_cursor != MOUSE_CURSOR_DEFAULT)) {
+                g_ctx.requested_cursor = hover_cursor == MOUSE_CURSOR_DEFAULT ? MOUSE_CURSOR_POINTING_HAND : hover_cursor;
             }
+        }
+
+        void render_selectable(Rectangle bounds, CardSelection& state) {
+            struct RestoreSelection {
+                Card& card;
+                CardSelection* previous;
+                ~RestoreSelection() { card.selection = previous; }
+            } restore{ *this, std::exchange(selection, &state) };
+            render(bounds);
         }
 
         virtual LayoutSize measure_content(float available_w, float available_h) {
@@ -144,6 +168,7 @@ namespace qui {
                 : g_style.color(ColorSlot::Primary);
 
             on_hover();
+            if (selection && selection->ids.contains(id)) draw_border = g_style.color(ColorSlot::Text);
 
             draw_card_surface(bounds, draw_scale, draw_bg, draw_border, options.rounding, options.shadow);
 
@@ -169,8 +194,14 @@ namespace qui {
             bool r_hov = false, r_held = false;
             const bool r_clicked = item_behavior(id, in_card && !child_hovered && !child_claimed_r, &r_hov, &r_held, MOUSE_BUTTON_RIGHT);
 
-            if (l_clicked) on_click();
-            if (r_clicked) on_right_click();
+            if (l_clicked) {
+                if (selection) selection->toggle(id);
+                on_click();
+            }
+            if (r_clicked && (!selection || selection->allows_context_menu(id))) {
+                if (selection) selection->right_clicked = id;
+                on_right_click();
+            }
         }
 
     private:

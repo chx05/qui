@@ -53,23 +53,34 @@ namespace qui {
             return { size.width + 20.0f * s, std::max(28.0f * s, size.height + 8.0f * s) };
         }
 
+        Rgba text_color(bool hovered) const {
+            return value.label.has_default_profile()
+                ? g_style.color(ColorSlot::Text).with_alpha(hovered ? 1.0f : 0.70f)
+                : value.label.resolved_color();
+        }
+
         void draw(Rectangle bounds, bool hovered, float alpha, float scale) const override {
             const float s = g_ctx.dpi_scale * scale;
-            const bool use_theme = value.label.has_default_profile();
             if (hovered) {
-                const auto bg = use_theme ? ColorSlot::Button : ColorSlot::FrameBgActive;
+                const auto bg = value.label.has_default_profile() ? ColorSlot::Button : ColorSlot::FrameBgActive;
                 detail::draw_sdf_rect(bounds, 6.0f * s, g_style.color(bg).with_alpha(alpha).to_color());
             }
-            const Rgba color = g_style.color(ColorSlot::Text).with_alpha(hovered ? 1.0f : 0.70f);
+            const Rgba color = text_color(hovered);
             const float height = value.label.measure().height * scale;
             const Rectangle label_rect = {
                 bounds.x + 10.0f * s, bounds.y + (bounds.height - height) * 0.5f,
                 std::max(0.0f, bounds.width - 20.0f * s), height
             };
-            value.label.render(label_rect, use_theme ? &color : nullptr, alpha, TextSize::Regular, false, scale);
+            value.label.render(label_rect, &color, alpha, TextSize::Regular, false, scale);
         }
 
         std::optional<ContextMenuSelection> activate() const override { return value; }
+    };
+
+    struct ContextMenuHeading : ContextMenuItem {
+        explicit ContextMenuHeading(Label label) : ContextMenuItem(std::move(label)) {}
+        bool interactive() const override { return false; }
+        std::optional<ContextMenuSelection> activate() const override { return std::nullopt; }
     };
 
     struct ContextMenuSeparator : ContextMenuEntry {

@@ -72,24 +72,21 @@ namespace qui {
             }
             scroll_y = std::clamp(scroll_y, 0.0f, max_scroll);
 
-            detail::push_scissor(bounds);
-            if (content) {
-                content->render({ inner_x, inner_y - scroll_y, inner_w, std::max(view_h, content_h) });
-            }
-            detail::pop_scissor();
-
+            // Claim a thumb press before the content can treat it as a background click.
+            Rectangle thumb_rect{};
+            bool thumb_hovered = false;
             if (max_scroll > 1.0f) {
                 const float bar_w = g_style.scrollbar_size;
                 const float track_y = bounds.y + 4.0f * s;
                 const float track_h = std::max(1.0f, bounds.height - 8.0f * s);
                 const float thumb_h = std::max(24.0f * s, track_h * (view_h / std::max(1.0f, content_h)));
                 const float thumb_y = track_y + (track_h - thumb_h) * (scroll_y / max_scroll);
-                const Rectangle thumb_rect = { bounds.x + bounds.width - bar_w, thumb_y, bar_w, thumb_h };
+                thumb_rect = { bounds.x + bounds.width - bar_w, thumb_y, bar_w, thumb_h };
 
                 const widget_id_t bar_id = hash_id_with_seed("VScrollBar", id);
                 const bool bar_allow_hover = (g_ctx.active_item_id == 0 && (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
                     || (g_ctx.active_item_id == bar_id);
-                const bool thumb_hovered = bar_allow_hover && is_rect_hovered({ thumb_rect.x - 5.0f * s, thumb_rect.y, thumb_rect.width + 7.0f * s, thumb_rect.height });
+                thumb_hovered = bar_allow_hover && is_rect_hovered({ thumb_rect.x - 5.0f * s, thumb_rect.y, thumb_rect.width + 7.0f * s, thumb_rect.height });
 
                 if (thumb_hovered && g_ctx.active_item_id == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                     dragging_bar = true;
@@ -98,19 +95,27 @@ namespace qui {
                 }
                 if (dragging_bar) {
                     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-                        const float new_thumb_y = std::clamp(GetMousePosition().y - drag_offset, track_y, track_y + track_h - thumb_h);
-                        scroll_y = ((new_thumb_y - track_y) / std::max(1.0f, track_h - thumb_h)) * max_scroll;
+                        thumb_rect.y = std::clamp(GetMousePosition().y - drag_offset, track_y, track_y + track_h - thumb_h);
+                        scroll_y = ((thumb_rect.y - track_y) / std::max(1.0f, track_h - thumb_h)) * max_scroll;
                     }
                     else {
                         dragging_bar = false;
                     }
                 }
                 mark_item_interaction(thumb_hovered, dragging_bar);
+            }
 
+            detail::push_scissor(bounds);
+            if (content) {
+                content->render({ inner_x, inner_y - scroll_y, inner_w, std::max(view_h, content_h) });
+            }
+            detail::pop_scissor();
+
+            if (max_scroll > 1.0f) {
                 const Rgba grab_col = dragging_bar
                     ? g_style.color(ColorSlot::ScrollbarGrabActive)
                     : (thumb_hovered ? g_style.color(ColorSlot::ScrollbarGrabHovered) : g_style.color(ColorSlot::ScrollbarGrab));
-                detail::draw_sdf_rect(thumb_rect, bar_w * 0.5f, apply_content_alpha(grab_col.to_color()));
+                detail::draw_sdf_rect(thumb_rect, thumb_rect.width * 0.5f, apply_content_alpha(grab_col.to_color()));
             }
         }
     };

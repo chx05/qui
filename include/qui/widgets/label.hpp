@@ -138,6 +138,12 @@ namespace qui {
                 }, value);
         }
 
+        Rgba resolved_color() const {
+            return std::visit([](const auto& item) {
+                return item.options.color.value_or(g_style.color(profile_to_color_slot(item.options.profile)));
+                }, value);
+        }
+
         LayoutSize measure(float available_w = FLT_MAX, float available_h = FLT_MAX,
             TextSize default_size = TextSize::Regular, bool default_bold = false, float scale = 1.0f) const {
             return std::visit([&](const auto& item) -> LayoutSize {

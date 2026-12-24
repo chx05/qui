@@ -3,6 +3,8 @@
 #include "../backend/scissor.hpp"
 #include "../core/component.hpp"
 #include "../core/context.hpp"
+#include "../core/input.hpp"
+#include "../widgets/card.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -27,11 +29,13 @@ namespace qui {
         // Call invalidate_layout() after edits that change item sizes or order.
         bool virtualize_rows = false;
         float overscan = 32.0f; // logical units for shadows and hover effects
+        bool selectable = false; // Left clicks toggle direct Card children independently.
     };
 
     struct Grid : Component {
         GridOptions options;
         std::vector<Child> children;
+        CardSelection selection;
 
         template <typename... Children>
             requires (std::is_base_of_v<Component, std::remove_cvref_t<Children>> && ...)
@@ -48,8 +52,53 @@ namespace qui {
         }
 
         void clear() {
+            clear_selection();
             children.clear();
             invalidate_layout();
+        }
+
+        template <typename Predicate>
+        size_t erase_if(Predicate remove) {
+            const auto count = std::erase_if(children, [&](const Child& child) {
+                if (!remove(child)) return false;
+                if (child) {
+                    selection.ids.erase(child->id);
+                    if (selection.right_clicked == child->id) selection.right_clicked = 0;
+                }
+                return true;
+            });
+            if (count) invalidate_layout();
+            return count;
+        }
+
+        void clear_selection() { selection = {}; }
+        size_t selected_count() const { return options.selectable ? selection.ids.size() : 0; }
+        bool is_selected(const Card& card) const {
+            return options.selectable && selection.ids.contains(card.id);
+        }
+
+        // Grid order, including selected cards outside the visible rows.
+        std::vector<Card*> selected_cards() const {
+            std::vector<Card*> result;
+            if (!selected_count()) return result;
+            result.reserve(selected_count());
+            for (const auto& child : children) {
+                if (!child || !selection.ids.contains(child->id)) continue;
+                if (auto* card = dynamic_cast<Card*>(child.get())) result.push_back(card);
+            }
+            return result;
+        }
+
+        // Consume a right click after rendering, before changing the children.
+        std::vector<Card*> take_context_cards() {
+            const auto target = std::exchange(selection.right_clicked, 0);
+            if (!target || !options.selectable) return {};
+            if (selected_count() > 1) return selected_cards();
+            for (const auto& child : children) {
+                if (!child || child->id != target) continue;
+                if (auto* card = dynamic_cast<Card*>(child.get())) return { card };
+            }
+            return {};
         }
 
         void invalidate_layout() { valid_ = false; }
@@ -63,6 +112,8 @@ namespace qui {
         }
 
         void render(Rectangle bounds) override {
+            selection.right_clicked = 0;
+            if (!options.selectable && !selection.ids.empty()) clear_selection();
             layout(bounds.width);
             const float top = bounds.y + pad_;
             auto first = rows_.begin();
@@ -78,6 +129,9 @@ namespace qui {
                 }
             }
 
+            bool background = selected_count() && (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+                g_ctx.active_item_id == id) && is_rect_hovered(bounds);
+            const Vector2 mouse = background ? GetMousePosition() : Vector2{};
             for (auto it = first; it != rows_.end() && it->y <= limit; ++it) {
                 const Row& row = *it;
                 for (size_t j = row.begin; j < row.end; ++j) {
@@ -85,9 +139,15 @@ namespace qui {
                     const float x = bounds.x + pad_ + float(j - row.begin) * (col_w_ + gap_x_);
                     const float h = options.equal_row_height ? row.height : cell.height;
                     auto& child = children[cell.index];
-                    if (child) child->render({ x, top + row.y, col_w_, h });
+                    if (!child) continue;
+                    const Rectangle rect{ x, top + row.y, col_w_, h };
+                    if (background && CheckCollisionPointRec(mouse, rect)) background = false;
+                    auto* card = options.selectable ? dynamic_cast<Card*>(child.get()) : nullptr;
+                    if (card) card->render_selectable(rect, selection);
+                    else child->render(rect);
                 }
             }
+            if (background && item_behavior(id, true, nullptr, nullptr)) clear_selection();
         }
 
     private:

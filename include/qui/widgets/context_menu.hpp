@@ -30,7 +30,8 @@ namespace qui {
         using ContextMenuEntries::ContextMenuEntries;
 
         bool animated = true;
-        float max_height = 360.0f; // Logical pixels including padding. Zero uses the whole viewport.
+        float max_height = 0.0f; // Logical pixels including padding. Zero uses the whole viewport.
+        std::optional<std::size_t> marked_index; // Right-aligned dot on a top-level item.
 
         bool is_open() const { return phase != Phase::Closed; }
 
@@ -146,6 +147,7 @@ namespace qui {
 
         struct View {
             std::vector<Row> rows;
+            std::optional<widget_id_t> marked_row;
             LayoutSize size = {};
             float content_height = 0.0f;
             float scale = 1.0f;
@@ -205,11 +207,14 @@ namespace qui {
             const float s = g_ctx.dpi_scale;
             const widget_id_t seed = hash_id_with_seed("ContextMenuItem", parent ? view.rows[*parent].key : 0);
             float width = parent ? 0.0f : 145.0f * s;
+            float widest = 0.0f;
+            float trailing = parent || marked_index ? 1.0f : 0.0f;
             for (std::size_t i = 0; i < group.entries.size(); ++i) {
                 const auto& entry = group.entries[i];
                 const auto* children = entry->children();
                 const auto size = entry->measure();
                 const auto key = seed + static_cast<widget_id_t>(i);
+                if (!parent && marked_index == i && !children) view.marked_row = key;
                 const std::size_t index = view.rows.size();
                 if (index != 0) view.content_height += 3.0f * s;
                 const bool last = i + 1 == group.entries.size();
@@ -222,6 +227,7 @@ namespace qui {
                     if (last) view.rows.back().branch_y = center_y;
                 }
                 view.content_height += size.height;
+                widest = std::max(widest, x + size.width);
                 width = std::max(width, x + size.width + (children ? 18.0f * s : 0.0f));
 
                 if (!children || children->empty()) continue;
@@ -229,6 +235,7 @@ namespace qui {
                 if (it == folders.end() || it->second.t <= 0.0f) continue;
                 const float t = it->second.t;
                 const float amount = t * t * (3.0f - 2.0f * t);
+                trailing = std::max(trailing, amount);
                 const float start = view.content_height;
                 const float child_width = append_rows(view, *children, x + indent_step * s, index);
                 width = std::lerp(width, std::max(width, child_width), amount);
@@ -243,7 +250,8 @@ namespace qui {
                     }
                 }
             }
-            return width;
+            // Share one column for arrows or the selection dot, even across nested folders.
+            return std::max(width, widest + 20.0f * s * trailing);
         }
 
         static constexpr float indent_step = 26.0f;
@@ -461,8 +469,18 @@ namespace qui {
                 if (partial) detail::push_scissor({ view.clip.x, view.clip.y, view.clip.width, bottom - view.clip.y });
                 draw_tree(view, row, r, alpha);
                 if (r.y + r.height > view.clip.y) {
-                    row.entry->draw(r, hovered == row.key, alpha, view.scale);
+                    const bool hot = hovered == row.key;
+                    row.entry->draw(r, hot, alpha, view.scale);
                     if (row.entry->children()) draw_chevron(r, row.expansion, alpha, s);
+                    else if (view.marked_row == row.key) {
+                        if (const auto* item = dynamic_cast<const ContextMenuItem*>(row.entry.get())) {
+                            const float radius = 3.0f * s;
+                            const float x = r.x + r.width - 14.0f * s;
+                            const float y = r.y + r.height * 0.5f;
+                            detail::draw_sdf_rect({ x - radius, y - radius, radius * 2, radius * 2 }, radius,
+                                apply_content_alpha(item->text_color(hot).with_alpha(alpha).to_color()));
+                        }
+                    }
                 }
                 if (partial) detail::pop_scissor();
             }

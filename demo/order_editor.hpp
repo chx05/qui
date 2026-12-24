@@ -2,15 +2,21 @@
 
 #include "../qui.hpp"
 #include "article_card.hpp"
+#include "article_editor.hpp"
 #include "entity_editor.hpp"
 #include "inventory_view.hpp"
 #include "order_card.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace demo {
 using namespace qui;
@@ -42,18 +48,23 @@ struct OrderArticleCard : ArticleCard {
 struct OrderEditor : EntityEditor<Order> {
     static constexpr float min_article_width = 260.0f;
     Order& order;
+    InventoryView* inventory;
     UtcDateTimeBox received_at, activated_at;
     TextBox recipient_address, recipient_email, recipient_name;
     std::unordered_map<std::string, OrderArticle> articles;
     ScrollableGrid article_grid{ { .min_column_width = min_article_width, .padding = 10.0f,
-        .virtualize_rows = true } };
+        .virtualize_rows = true, .selectable = true } };
+    ContextMenu article_menu;
+    std::vector<std::string> article_targets;
+    std::unordered_set<std::string> removed_codes;
+    std::optional<ArticleEditor> article_editor;
     TabsList compact_fields{ { .initial_tabs = { "Order", "Recipient" }, .context_menu = {},
         .closable = false, .addable = false } };
     TabsList compact_stacked{ { .initial_tabs = { "Order", "Recipient", "Articles" }, .context_menu = {},
         .closable = false, .addable = false } };
 
-    explicit OrderEditor(Order& value, const InventoryView* inventory = nullptr)
-        : EntityEditor(value), order(value), received_at(value.received_at),
+    explicit OrderEditor(Order& value, InventoryView* inventory = nullptr)
+        : EntityEditor(value), order(value), inventory(inventory), received_at(value.received_at),
         activated_at(value.activated_at, true, Order::not_activated) {
         modal.width = 920.0f;
         modal.scroll.options.scrollable = false;
@@ -82,6 +93,79 @@ struct OrderEditor : EntityEditor<Order> {
         }
     }
 
+    void show_article_menu(const std::vector<Card*>& cards) {
+        article_targets.clear();
+        for (auto* card : cards)
+            article_targets.push_back(static_cast<OrderArticleCard&>(*card).record.number);
+        article_menu = {};
+        if (cards.size() > 1) {
+            article_menu.add(ContextMenuHeading(Text("Multi selection", { .profile = Profile::TextDisabled })));
+            article_menu.add(ContextMenuSeparator{});
+        }
+        article_menu.add(IconedText(Lucide::copy, "Copy"), "copy");
+        if (cards.size() == 1) {
+            if (articles.at(article_targets.front()).in_inventory)
+                article_menu.add(IconedText(Lucide::pencil, "Modify"), "modify");
+            else article_menu.add(ContextMenuHeading(IconedText(Lucide::pencil, "Modify", { .profile = Profile::TextDisabled })));
+        }
+        article_menu.add(IconedText(Lucide::circle_minus, "Remove", { .profile = Profile::Error }), "remove");
+        article_menu.open_at(GetMousePosition());
+    }
+
+    void edit_article() {
+        if (!inventory || article_targets.size() != 1) return;
+        for (auto& row : inventory->rows) {
+            if (row.record.number != article_targets.front()) continue;
+            inventory->options.open_editor(article_editor, row.record);
+            return;
+        }
+    }
+
+    void remove_articles() {
+        removed_codes.insert(article_targets.begin(), article_targets.end());
+        article_grid.grid().erase_if([&](const Child& child) {
+            const auto& card = static_cast<const OrderArticleCard&>(*child);
+            return removed_codes.contains(card.record.number);
+        });
+        for (const auto& code : article_targets) articles.erase(code);
+    }
+
+    // Handle the menu inside the order modal, after the grid finishes iterating its cards.
+    void render_article_menu() {
+        const auto cards = article_grid.grid().take_context_cards();
+        if (!cards.empty()) show_article_menu(cards);
+        article_menu.render();
+        const auto action = article_menu.take_selection();
+        if (!action) return;
+        if (action->key == "copy") {
+            const auto& first = article_targets.front();
+            std::string text = article_targets.size() == 1
+                ? format_order_item(first, articles.at(first).requested) : first;
+            for (std::size_t i = 1; i < article_targets.size(); ++i)
+                text += "," + article_targets[i];
+            SetClipboardText(text.c_str());
+        }
+        else if (action->key == "modify") {
+            article_menu = {};
+            edit_article();
+        }
+        else if (action->key == "remove") remove_articles();
+    }
+
+    bool render_overlay(Rectangle parent, bool enabled) {
+        const bool saved = EntityEditor<Order>::render_overlay(parent, enabled && !article_editor);
+        if (article_editor) {
+            if (article_editor->render_overlay(parent, enabled)) {
+                const auto& article = article_editor->record;
+                inventory->invalidate_records();
+                articles.at(article.number).article = article;
+                article_grid.grid().invalidate_layout();
+            }
+            if (!article_editor->modal.open) article_editor.reset();
+        }
+        return saved;
+    }
+
     VerticalList order_fields() {
         return VerticalList({ .gap = 12.0f, .align = Align::Stretch },
             field(Lucide::badge_check, "Status", status),
@@ -98,8 +182,11 @@ struct OrderEditor : EntityEditor<Order> {
         VerticalList inputs, items;
 
         explicit Columns(OrderEditor& editor)
-            : editor(editor), inputs(editor.order_fields()), items({ .gap = 6.0f, .align = Align::Stretch },
-                IconedText(Lucide::boxes, "Articles", { .profile = Profile::TextDisabled })) {
+            : editor(editor), inputs(editor.order_fields()), items({ .gap = 6.0f, .align = Align::Stretch }) {
+            IconedText heading(Lucide::boxes, "Articles", { .profile = Profile::TextDisabled });
+            const auto count = editor.article_grid.grid().selected_count();
+            if (count) items.add(SplitRow(std::move(heading), Text(std::format("{} selected", count))));
+            else items.add(std::move(heading));
             if (editor.articles.empty()) items.add(Text("No articles", { .profile = Profile::TextDisabled }));
             else items.add(editor.article_grid);
         }
@@ -136,6 +223,11 @@ struct OrderEditor : EntityEditor<Order> {
         }
 
         void render(Rectangle bounds) override {
+            render_columns(bounds);
+            editor.render_article_menu();
+        }
+
+        void render_columns(Rectangle bounds) {
             const float s = g_ctx.dpi_scale;
             const float gap = 20.0f * s;
             const bool below = stacked(bounds.width);
@@ -171,7 +263,7 @@ struct OrderEditor : EntityEditor<Order> {
     }
 
     bool fields_changed() const override {
-        return received_at.value() != order.received_at
+        return !removed_codes.empty() || received_at.value() != order.received_at
             || (order.activated_at ? activated_at.value() != order.activated_at : !activated_at.content.empty())
             || recipient_address.content != order.recipient_address
             || recipient_email.content != order.recipient_email
@@ -181,6 +273,10 @@ struct OrderEditor : EntityEditor<Order> {
     bool is_valid() const override { return received_at.is_valid() && activated_at.is_valid(); }
 
     void save_fields() override {
+        if (!removed_codes.empty()) {
+            std::erase_if(order.items, [&](const OrderItem& item) { return removed_codes.contains(item.article_code); });
+            removed_codes.clear();
+        }
         order.received_at = *received_at.value();
         order.activated_at = activated_at.value();
         order.recipient_address = recipient_address.content;

@@ -58,7 +58,7 @@ struct OrdersViewOptions {
     float gap = 16.0f;
     unsigned search_debounce_ms = 500;
     bool search_require_enter = false;
-    const InventoryView* inventory = nullptr;
+    InventoryView* inventory = nullptr;
 
     void open_editor(std::optional<OrderEditor>& editor, Order& order) const {
         editor.emplace(order, inventory);

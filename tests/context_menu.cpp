@@ -9,12 +9,15 @@
 #include <vector>
 
 namespace {
-    enum class Event { None, Press, Held, Release, Escape, RightPress };
+    enum class Event { None, Press, Held, Release, Escape, RightPress, RightRelease };
     Event event;
     Vector2 mouse;
     float wheel;
     Rectangle panel, thumb;
     Color panel_color, panel_border;
+    Rectangle dot;
+    Color dot_color;
+    int dot_count;
     int clip_depth;
     std::vector<Rectangle> controls, nested_cards;
     Rectangle grid_thumb;
@@ -25,8 +28,13 @@ namespace {
 
 namespace qui::detail {
     inline void skip_draw() {}
-    inline void record_rect(Rectangle r, float, Color color, float = 0, Color border = {}, float = 0,
+    inline void record_rect(Rectangle r, float radius, Color color, float = 0, Color border = {}, float = 0,
         Vector2 = {}, Color = {}, Color = {}) {
+        if (clip_depth == 1 && r.width == r.height && r.width == 2 * radius) {
+            dot = r;
+            dot_color = color;
+            ++dot_count;
+        }
         if (clip_depth == 1 && r.width == g_style.scrollbar_size) grid_thumb = r;
         else if (clip_depth == 1 && r.height > 10) controls.push_back(r);
         if (clip_depth == 2 && r.height > 40) nested_cards.push_back(r);
@@ -55,7 +63,7 @@ namespace qui::detail {
 #define GetCharPressed() (*::typed ? *::typed++ : 0)
 #define IsMouseButtonPressed(b) ((b) == MOUSE_BUTTON_LEFT ? event == Event::Press : event == Event::RightPress)
 #define IsMouseButtonDown(b) (IsMouseButtonPressed(b) || ((b) == MOUSE_BUTTON_LEFT && event == Event::Held))
-#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && event == Event::Release)
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT ? event == Event::Release : event == Event::RightRelease)
 #define draw_sdf_rect record_rect
 #define draw_sdf_line(...) skip_draw()
 #define push_scissor clip
@@ -74,6 +82,7 @@ static void frame(Component& component, Rectangle bounds, Vector2 position, Even
     event = input;
     wheel = delta;
     panel = thumb = grid_thumb = {};
+    dot_count = 0;
     controls.clear();
     nested_cards.clear();
     component.render(bounds);
@@ -86,7 +95,7 @@ static void frame(Component& component, Rectangle bounds, Vector2 position, Even
 struct CustomRow : ContextMenuEntry {
     LayoutSize measure() const override { return { 190, 45 }; }
     void draw(Rectangle bounds, bool, float, float) const override {
-        assert(bounds.width == 190 && bounds.height == 45);
+        assert(bounds.width >= 190 && bounds.height == 45);
     }
     std::optional<ContextMenuSelection> activate() const override {
         return ContextMenuSelection{ IconedText(123, "Reports"), "reports" };
@@ -116,14 +125,15 @@ static void test_folders() {
     assert(panel.height == 102 && tree.is_open() && !tree.take_selection());
     assert(copy.measure(300, 300).height == 71);
     click({ 200, 240 }); // Now over the nested folder.
-    assert(panel.width == 254 && panel.x == 56 && panel.height == 150 && panel.y == 140);
+    // Two indents and one shared 20 px arrow column beyond the widest item.
+    assert(panel.width == 274 && panel.x == 36 && panel.height == 150 && panel.y == 140);
     click({ 110, 190 });
     assert(panel.width == 157 && panel.height == 102 && !tree.take_selection());
     click({ 200, 205 });
     assert(panel.height == 71);
     click({ 200, 240 });
     click({ 200, 240 });
-    click({ 80, 230 }); // The tree guide is outside the indented item's hit area.
+    click({ 60, 230 }); // The tree guide is outside the indented item's hit area.
     assert(tree.is_open() && !tree.take_selection());
     click({ 150, 230 });
     auto choice = tree.take_selection();
@@ -144,6 +154,7 @@ static void test_folders() {
 
 static void test_scroll() {
     ContextMenu list = { ContextMenuFolder("More", { "First", "Second", "Third", "Last" }) };
+    assert(list.max_height == 0.0f);
     list.animated = false;
     list.max_height = 80;
     const Rectangle bounds = { 0, 0, 400, 200 };
@@ -328,6 +339,192 @@ static void test_order_article_border() {
     line.article.free_qty = 0;
     assert(error_border({}));
     pop_style_color();
+}
+
+static void test_grid_selection() {
+    using namespace demo;
+    int clicks = 0, right_clicks = 0;
+    Card first(Spacer(60, 60), { .on_click = [&] { ++clicks; }, .on_right_click = [&] { ++right_clicks; } });
+    OrderArticle line{ { .number = "B", .free_qty = 1 }, 2, true };
+    Grid grid({ .columns = 2, .virtualize_rows = true }, first, OrderArticleCard(line));
+    auto& second = dynamic_cast<Card&>(*grid.children.back());
+    const Rectangle bounds{ 0, 0, 320, 180 };
+    auto click = [&](Vector2 p) {
+        frame(grid, bounds, p, Event::Press);
+        frame(grid, bounds, p, Event::Release);
+    };
+    const Vector2 a{ 10, 10 }, b{ 200, 10 };
+    frame(grid, bounds, {}, Event::None);
+    click(a);
+    assert(clicks == 1 && !grid.selected_count());
+    grid.options.selectable = true;
+    push_style_color(ColorSlot::Text, { 10, 20, 30 });
+    push_style_color(ColorSlot::Error, { 229, 33, 38 });
+    click(b);
+    frame(grid, bounds, b, Event::None);
+    assert(grid.is_selected(second) && second.draw_border.r == 10 && second.draw_border.b == 30);
+    frame(grid, bounds, a, Event::RightPress);
+    frame(grid, bounds, a, Event::RightRelease);
+    assert(right_clicks == 0 && grid.take_context_cards().empty());
+    click(a);
+    assert(clicks == 2 && grid.selected_count() == 2 && !first.selection);
+    assert((grid.selected_cards() == std::vector<Card*>{ &first, &second }));
+    frame(grid, bounds, a, Event::RightPress);
+    frame(grid, bounds, a, Event::RightRelease);
+    assert(right_clicks == 1 && grid.take_context_cards() == grid.selected_cards());
+    assert(grid.take_context_cards().empty());
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, b, Event::Release);
+    assert(grid.selected_count() == 2);
+    const Vector2 gap{ 160, 10 };
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, gap, Event::Release);
+    frame(grid, bounds, gap, Event::Press);
+    frame(grid, bounds, b, Event::Release);
+    frame(grid, bounds, gap, Event::RightPress);
+    frame(grid, bounds, gap, Event::RightRelease);
+    click({ 330, 10 });
+    g_ctx.popup_active_this_frame = true;
+    click(gap);
+    assert(grid.selected_count() == 2);
+    click(gap);
+    assert(!grid.selected_count() && clicks == 2);
+    click(a);
+    click(b);
+    assert(grid.selected_count() == 2);
+    click(b);
+    frame(grid, bounds, b, Event::None);
+    assert(grid.selected_count() == 1 && !grid.is_selected(second) && second.draw_border.r == 229);
+    grid.options.columns = 1;
+    grid.options.overscan = 0;
+    const float y = first.measure(bounds.width, bounds.height).height + grid.options.gap_y;
+    detail::g_bk.scissor_stack.push_back({ 0, y, bounds.width, 40 });
+    click({ 10, y - 5 }); // Row gap outside the visible viewport.
+    assert(grid.is_selected(first));
+    click({ 10, y + 10 });
+    assert((grid.selected_cards() == std::vector<Card*>{ &first, &second }));
+    detail::g_bk.scissor_stack.pop_back();
+    grid.erase_if([&](const Child& child) { return child.get() == &first; });
+    assert(grid.selected_count() == 1 && grid.is_selected(second));
+    grid.clear();
+    assert(!grid.selected_count());
+
+    ScrollableGrid list({ .columns = 1, .virtualize_rows = true, .selectable = true });
+    list.add(first);
+    list.add(Card(Spacer(60, 240)));
+    frame(list, bounds, { 25, 25 }, Event::Press);
+    frame(list, bounds, { 25, 25 }, Event::Release);
+    assert(list.grid().is_selected(first) && thumb.height > 0);
+    const Vector2 bar{ thumb.x + 1, thumb.y + 2 };
+    frame(list, bounds, bar, Event::Press);
+    frame(list, bounds, { bar.x, bar.y + 70 }, Event::Held);
+    frame(list, bounds, { bar.x, bar.y + 70 }, Event::Release);
+    assert(list.scroll.scroll_y > 0 && list.grid().is_selected(first));
+    frame(list, bounds, { 5, 50 }, Event::Press);
+    frame(list, bounds, { 5, 50 }, Event::Release);
+    assert(!list.grid().selected_count());
+    pop_style_color();
+    pop_style_color();
+}
+
+static void test_order_article_actions() {
+    using namespace demo;
+    struct Dialogs : OrdersView {
+        using OrdersView::OrdersView;
+        void render(Rectangle bounds) override {
+            g_ctx.overlay_bounds = bounds;
+            render_dialogs(bounds);
+        }
+    };
+    InventoryView inventory({ { "A", "Tray", 10, 20, 30, 40 }, { "B", "Pen", 1, 2, 3, 4 } });
+    Dialogs view({ Order{ .items = { { "B", 3 }, { "A", 1 }, { "B", 2 }, { "D", 4 } } } },
+        { .inventory = &inventory });
+    auto& order = view.rows.front().record;
+    const Rectangle bounds{ 0, 0, 1100, 760 };
+    auto settle = [&] { for (int i = 0; i < 12; ++i) frame(view, bounds, {}, Event::None); };
+    auto click = [&](Rectangle r, bool right = false) {
+        const Vector2 p{ r.x + 10, r.y + 10 };
+        frame(view, bounds, p, right ? Event::RightPress : Event::Press);
+        frame(view, bounds, p, right ? Event::RightRelease : Event::Release);
+    };
+    auto open = [&](int index) {
+        click(nested_cards[index], true);
+        assert(view.editor->article_menu.is_open());
+        settle();
+        return panel;
+    };
+    auto choose = [&](Rectangle menu, float offset) {
+        menu.y += offset;
+        click(menu);
+        settle();
+    };
+    view.handle_menu_action(order, "modify");
+    settle();
+    auto& editor = *view.editor;
+    auto& grid = editor.article_grid.grid();
+    auto check_counter = [&](const char* expected) {
+        OrderEditor::Columns columns(editor);
+        const auto& heading = *columns.items.children.front();
+        if (expected) {
+            const auto& row = dynamic_cast<const SplitRow&>(heading);
+            assert(dynamic_cast<const Text&>(*row.right).content == expected);
+        }
+        else assert(dynamic_cast<const IconedText&>(heading).content == "Articles");
+    };
+    assert(!view.cards.grid().options.selectable && grid.options.selectable && nested_cards.size() == 3);
+    check_counter(nullptr);
+    auto single = open(0);
+    choose(single, 10);
+    assert(clipboard == "5 x B" && !grid.selected_count());
+    click(nested_cards[1]);
+    check_counter("1 selected");
+    click(nested_cards[0], true);
+    assert(!editor.article_menu.is_open() && grid.selected_count() == 1);
+    click(nested_cards[0]);
+    check_counter("2 selected");
+    click(nested_cards[2], true);
+    assert(!editor.article_menu.is_open());
+    assert(grid.selected_count() == 2 && !editor.is_dirty());
+    auto multi = open(0);
+    assert(multi.height == single.height + 10); // Header and divider replace Modify.
+    choose(multi, 10); // Passive heading.
+    assert(editor.article_menu.is_open());
+    choose(multi, 51);
+    assert(clipboard == "B,A" && grid.selected_count() == 2);
+    click(nested_cards[1]);
+    choose(open(0), 41); // Modify the single selected inventory article.
+    assert(editor.article_editor && editor.article_editor->record.number == "B");
+    editor.article_editor->name.content = "Blue pen";
+    settle();
+    click(controls.back());
+    settle();
+    assert(inventory.rows.back().record.name == "Blue pen" && inventory.dirty);
+    assert(editor.articles.at("B").article.name == "Blue pen" && !editor.is_dirty());
+    assert(!editor.article_editor && editor.modal.open && grid.selected_count() == 1);
+    click(nested_cards[1]);
+    choose(open(0), 82); // Remove follows Copy directly, including the repeated B.
+    assert(grid.children.size() == 1 && !grid.selected_count() && editor.is_dirty());
+    check_counter(nullptr);
+    assert(order.items.size() == 4 && inventory.rows.size() == 2);
+    frame(view, bounds, {}, Event::Escape);
+    settle();
+    assert(editor.discard.modal.open);
+    click(controls.back());
+    settle();
+    settle();
+    assert(!view.editor && order.items.size() == 4);
+    view.handle_menu_action(order, "modify");
+    settle();
+    choose(open(2), 41); // Unknown code cannot open an inventory editor.
+    assert(view.editor->article_menu.is_open() && !view.editor->article_editor);
+    frame(view, bounds, {}, Event::Escape);
+    settle();
+    assert(view.editor && !view.editor->article_menu.is_open());
+    choose(open(0), 72);
+    assert(view.editor->is_dirty() && order.items.size() == 4);
+    click(controls.back());
+    settle();
+    assert(!view.editor && order.formatted_items() == "1 x A\n4 x D" && inventory.rows.size() == 2);
 }
 
 static void test_orders() {
@@ -661,7 +858,8 @@ static void test_neutral_button() {
 
 static void test_combo_box() {
     std::size_t selected = 0;
-    ComboBox combo({ "Base", "Other" }, { .on_select = [&](std::size_t index) { selected = index; } });
+    ComboBox combo({ "Base", Text("Other", { .color = Rgba{ 20, 40, 60, 180 } }) },
+        { .on_select = [&](std::size_t index) { selected = index; } });
     const Rectangle field{ 10, 10, 157, 32 };
     auto click = [&](Vector2 p) {
         frame(combo, field, p, Event::Press);
@@ -678,12 +876,30 @@ static void test_combo_box() {
     frame(combo, field, {}, Event::None);
     assert(panel_color.r == 38);
     pop_style_color(2);
+    push_style_color(ColorSlot::Text, { 10, 30, 50 });
     click({ 20, 20 });
     assert(g_ctx.popup_active_this_frame);
+    for (int i = 0; i < 6; ++i) frame(combo, field, {}, Event::None);
+    assert(dot_count == 1 && dot.x + dot.width / 2 == panel.x + panel.width - 20);
+    assert(dot.y + dot.height / 2 == panel.y + 20);
+    assert(dot_color.r == 10 && dot_color.g == 30 && dot_color.b == 50 && dot_color.a == 178);
+    frame(combo, field, { 40, 65 }, Event::None);
+    assert(dot_count == 1 && dot_color.a == 255);
     click({ 40, 95 });
     assert(selected == 1 && combo.selected_index() == 1 && combo.selected_item()->text() == "Other");
     combo.select(2);
     assert(combo.selected_index() == 1);
+    for (int i = 0; i < 6; ++i) frame(combo, field, {}, Event::None);
+    assert(!dot_count);
+    click({ 20, 20 });
+    for (int i = 0; i < 6; ++i) frame(combo, field, {}, Event::None);
+    assert(dot_count == 1 && dot.y + dot.height / 2 == panel.y + 51);
+    assert(dot_color.r == 20 && dot_color.g == 40 && dot_color.b == 60 && dot_color.a == 180);
+    combo.select(0);
+    frame(combo, field, {}, Event::None);
+    assert(dot_count == 1 && dot.y + dot.height / 2 == panel.y + 20);
+    frame(combo, field, {}, Event::Escape);
+    pop_style_color();
 }
 
 int main() {
@@ -755,6 +971,8 @@ int main() {
     test_invoice_dialogs();
     test_orders();
     test_order_article_border();
+    test_grid_selection();
+    test_order_article_actions();
     test_inventory();
     test_unit_box_validation();
     test_neutral_button();

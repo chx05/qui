@@ -24,6 +24,10 @@ struct OrderItem {
     unsigned quantity = 1;
 };
 
+inline std::string format_order_item(const std::string& code, std::uint64_t quantity) {
+    return std::format("{} x {}", quantity, code);
+}
+
 struct Order {
     std::string number;
     OrderStatus status = OrderStatus::Inactive;
@@ -62,7 +66,7 @@ struct Order {
         std::string out;
         for (const auto& item : items) {
             if (!out.empty()) out += '\n';
-            out += std::format("{} x {}", item.quantity, item.article_code);
+            out += format_order_item(item.article_code, item.quantity);
         }
         return out;
     }
