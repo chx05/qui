@@ -210,11 +210,7 @@ struct OrderEditor : EntityEditor<Order> {
         explicit Columns(OrderEditor& editor)
             : editor(editor), inputs(editor.order_fields()), items({ .gap = 6.0f, .align = Align::Stretch }) {
             items.add(ArticlesHeading(editor.article_grid.grid().selected_count()));
-            if (editor.articles.empty()) {
-                items.add(Aligned({ .align = Align::Center, .align_y = Align::Center, .expand_x = true, .expand_y = true },
-                    Text("Empty", { .profile = Profile::TextDisabled, .bold = true })));
-            }
-            else items.add(editor.article_grid);
+            items.add(editor.article_grid);
         }
 
         bool expands_y() const override { return true; }

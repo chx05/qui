@@ -9,6 +9,8 @@
 #include "../core/input.hpp"
 #include "../core/style.hpp"
 #include "../widgets/card.hpp"
+#include "../widgets/text.hpp"
+#include "aligned.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -34,7 +36,7 @@ namespace qui {
         // Call invalidate_layout() after edits that change item sizes or order.
         bool virtualize_rows = false;
         float overscan = 32.0f; // logical units for shadows and hover effects
-        bool selectable = false; // Left click selects one Card; Ctrl+click toggles; Shift+drag box-toggles and blocks child mouse events.
+        bool selectable = false; // Left click selects one Card (or deselects if already selected); Ctrl+click toggles; Shift+drag box-toggles and blocks child mouse events.
     };
 
     struct Grid : Component {
@@ -127,6 +129,10 @@ namespace qui {
             return {};
         }
 
+        static Text empty_text() {
+            return Text("Empty", { .profile = Profile::TextDisabled, .bold = true });
+        }
+
         void invalidate_layout() { valid_ = false; }
 
         bool expands_x() const override { return options.expand_x; }
@@ -157,7 +163,7 @@ namespace qui {
             const Rectangle visible = clip ? detail::intersect_rect(bounds, *clip) : bounds;
             const bool in_bounds = is_rect_hovered(bounds);
 
-            if (empty_clip) {
+            if (empty_clip || rows_.empty()) {
                 if (box_selecting && !can_interact) {
                     selection.ids = std::move(box_base_ids);
                     box_base_ids.clear();
@@ -166,6 +172,11 @@ namespace qui {
                 else if (box_selecting && (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) || !IsMouseButtonDown(MOUSE_BUTTON_LEFT))) {
                     box_selecting = false;
                     box_base_ids.clear();
+                }
+                if (!empty_clip) {
+                    Text label = empty_text();
+                    Aligned({ .align = Align::Center, .align_y = Align::Center, .expand_x = true, .expand_y = true },
+                        label).render(bounds);
                 }
                 return;
             }
@@ -355,8 +366,15 @@ namespace qui {
                 row.end = cells_.size();
                 row.height = std::max(row.height, h);
             }
-            height_ = 2.0f * pad + (rows_.empty() ? 0.0f : y + rows_.back().height);
-            valid_ = options.virtualize_rows;
+            if (rows_.empty()) {
+                const float empty_h = empty_text().measure(inner, FLT_MAX).height;
+                height_ = std::max(2.0f * pad, empty_h);
+                valid_ = options.virtualize_rows && empty_h > 0.0f;
+            }
+            else {
+                height_ = 2.0f * pad + y + rows_.back().height;
+                valid_ = options.virtualize_rows;
+            }
         }
 
         int resolve_columns(float inner_w, float gap_x, float s) const {

@@ -270,13 +270,7 @@ struct EntityView : Component {
         PageHeader header({ .title = options.title, .wrap = true, .align = Align::End }, search);
         header.below_title = refresh().controls(masks, width, cards.grid().selected_count());
         VerticalList inset({ .padding_x = page_padding }, header);
-        VerticalList layout({ .gap = 12.0f, .align = Align::Stretch }, inset);
-        if (cards.grid().children.empty()) {
-            layout.add(VerticalList({ .padding = page_padding },
-                Text(std::format("No {}{}", filter.empty() ? "" : "matching ", Record::plural),
-                    { .profile = Profile::TextDisabled })));
-        }
-        else layout.add(cards);
+        VerticalList layout({ .gap = 12.0f, .align = Align::Stretch }, inset, cards);
         layout.render(bounds);
         const auto context_cards = cards.grid().take_context_cards();
         if (context_cards.size() == 1) {

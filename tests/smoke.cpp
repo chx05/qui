@@ -65,7 +65,7 @@ static void check_backend() {
     assert(g_bk.instances.size() == 6);
     begin_ui_frame();
     assert(g_bk.instances.empty() && g_bk.batches.empty());
-    g_bk = {};
+    detail::g_bk = {};
 }
 
 static void check_search() {
@@ -544,10 +544,118 @@ static void check_entity_multi_select() {
     assert(inventory.rows.size() == 1 && inventory.rows.front().record.number == "A3");
 }
 
+static void check_empty_grid() {
+    using namespace qui;
+    using namespace demo;
+    const auto prev_fonts = g_ctx.fonts;
+    const float prev_scale = g_ctx.dpi_scale;
+    g_ctx.dpi_scale = 1.0f;
+    detail::g_bk = {};
+    detail::g_bk.width = detail::g_bk.fb_width = 640;
+    detail::g_bk.height = detail::g_bk.fb_height = 480;
+    detail::g_bk.icon_path = "Lucide.ttf";
+
+    detail::UiFont regular{ .pt_size = 12, .pixels = 12 };
+    detail::UiFont bold{ .pt_size = 12, .pixels = 12 };
+    detail::UiFont title{ .pt_size = 16, .pixels = 16 };
+    for (int cp = 32; cp < 127; ++cp) {
+        regular.glyphs[cp] = { .advance = 10, .atlas = { 2, 2, 4, 8 } };
+        title.glyphs[cp] = { .advance = 12, .atlas = { 3, 3, 4, 8 } };
+    }
+    for (char ch : std::string_view("Empty")) {
+        bold.glyphs[static_cast<unsigned char>(ch)] = { .advance = 6, .atlas = { 1, 1, 4, 8 } };
+    }
+    g_ctx.fonts.regular = &regular;
+    g_ctx.fonts.regular_bold = &bold;
+    g_ctx.fonts.title = &title;
+
+    const Rgba disabled{ 120, 130, 140, 255 };
+    push_style_color(ColorSlot::TextDisabled, disabled);
+    auto collect_empty_glyphs = [&] {
+        std::vector<detail::Instance> out;
+        for (const auto& inst : detail::g_bk.instances) {
+            if (inst.params[3] == 2.0f && inst.source[0] == 1.0f) out.push_back(inst);
+        }
+        return out;
+    };
+    auto assert_empty_centered = [&](Rectangle area, float min_y = -1.0f) {
+        const auto glyphs = collect_empty_glyphs();
+        assert(glyphs.size() == 5);
+        const float expected_x = area.x + (area.width - 30.0f) * 0.5f;
+        assert(glyphs.front().bounds[0] == expected_x);
+        if (min_y >= 0.0f) assert(glyphs.front().bounds[1] > min_y);
+        else assert(glyphs.front().bounds[1] == area.y + (area.height - 12.0f) * 0.5f);
+        assert(glyphs.front().fill[0] == disabled.r / 255.0f &&
+            glyphs.front().fill[1] == disabled.g / 255.0f &&
+            glyphs.front().fill[2] == disabled.b / 255.0f &&
+            glyphs.front().fill[3] == disabled.a / 255.0f);
+    };
+
+    const Rectangle area{ 10, 20, 200, 100 };
+    Grid grid({ .virtualize_rows = true });
+    assert(grid.measure(area.width, area.height).height == 12.0f);
+    detail::begin_ui_frame();
+    grid.render(area);
+    assert_empty_centered(area);
+
+    // Null-only children still count as empty.
+    grid.children.emplace_back();
+    grid.invalidate_layout();
+    detail::begin_ui_frame();
+    grid.render(area);
+    assert_empty_centered(area);
+
+    // An empty clip on a virtualized grid skips drawing the placeholder.
+    detail::begin_ui_frame();
+    detail::push_scissor({ 0, 0, 0, 0 });
+    grid.render(area);
+    detail::pop_scissor();
+    assert(collect_empty_glyphs().empty());
+
+    ScrollableGrid scrollable;
+    assert(scrollable.grid().measure(area.width, area.height).height == 32.0f);
+    detail::begin_ui_frame();
+    scrollable.render(area);
+    assert_empty_centered(area);
+    assert(scrollable.scroll.scroll_y == 0.0f);
+
+    const Rectangle view_area{ 0, 0, 640, 480 };
+    auto check_entity_empty = [&](auto& view) {
+        detail::begin_ui_frame();
+        view.render(view_area);
+        assert_empty_centered(view_area, 40.0f);
+    };
+    OrdersView orders;
+    InvoicesView invoices;
+    InventoryView inventory;
+    check_entity_empty(orders);
+    check_entity_empty(invoices);
+    check_entity_empty(inventory);
+
+    OrdersView filtered_orders({ { "ORD-1", OrderStatus::Inactive } });
+    filtered_orders.search.content = "nope";
+    filtered_orders.search.update(0, true);
+    check_entity_empty(filtered_orders);
+
+    Order empty_order;
+    OrderEditor empty_editor(empty_order);
+    OrderEditor::Columns columns(empty_editor);
+    assert(columns.items.children.at(1).get() == &empty_editor.article_grid);
+    detail::begin_ui_frame();
+    empty_editor.article_grid.render(area);
+    assert_empty_centered(area);
+
+    pop_style_color();
+    g_ctx.fonts = prev_fonts;
+    g_ctx.dpi_scale = prev_scale;
+    detail::g_bk = {};
+}
+
 int main() {
     check_modules(qui::g_ctx);
     check_wrapping();
     check_backend();
+    check_empty_grid();
     check_search();
     check_unit_boxes();
     check_date_time_box();

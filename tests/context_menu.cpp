@@ -374,8 +374,11 @@ static void test_grid_selection() {
     // Plain left click resets the selection to the clicked card.
     click(a);
     assert(clicks == 2 && grid.selected_count() == 1 && grid.is_selected(first) && !first.selection);
+    // Plain left click on the already-selected card deselects it.
     click(a);
-    assert(clicks == 3 && grid.selected_count() == 1 && grid.is_selected(first));
+    assert(clicks == 3 && !grid.selected_count() && !grid.is_selected(first));
+    click(a);
+    assert(clicks == 4 && grid.selected_count() == 1 && grid.is_selected(first));
     // Ctrl+click extends the multi-selection.
     click(b, true);
     assert(grid.selected_count() == 2 && (grid.selected_cards() == std::vector<Card*>{ &first, &second }));
@@ -398,8 +401,15 @@ static void test_grid_selection() {
     click(gap);
     assert(grid.selected_count() == 2);
     click(gap);
-    assert(!grid.selected_count() && clicks == 3);
+    assert(!grid.selected_count() && clicks == 4);
     click(a);
+    click(b, true);
+    assert(grid.selected_count() == 2);
+    // Plain click on an already-selected card deselects just that card.
+    click(b);
+    frame(grid, bounds, b, Event::None);
+    assert(grid.selected_count() == 1 && grid.is_selected(first) && !grid.is_selected(second) && second.draw_border.r == 229);
+    // Ctrl+click still toggles in multi-selection.
     click(b, true);
     assert(grid.selected_count() == 2);
     click(b, true);
@@ -667,10 +677,18 @@ static void test_order_article_actions() {
     assert(editor.article_menu.is_open());
     choose(multi, 51);
     assert(clipboard == "B,A" && grid.selected_count() == 2);
-    click(nested_cards[1]); // Plain click resets to a single selected card.
-    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[1])));
+    click(nested_cards[2]); // Plain click on an unselected card resets selection to that card.
+    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[2])));
+    click(nested_cards[2]); // Plain click on the sole selected card deselects it.
+    assert(!grid.selected_count());
+    check_counter(nullptr);
+    click(nested_cards[0]);
+    click(nested_cards[1], false, true);
+    check_counter("2 selected");
+    click(nested_cards[1]); // Plain click on an already-selected card deselects just that card.
+    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[0])));
     check_counter("1 selected");
-    click(nested_cards[1], false, true); // Ctrl+click deselects it.
+    click(nested_cards[0], false, true); // Ctrl+click still deselects it.
     assert(!grid.selected_count());
     check_counter(nullptr);
     click(nested_cards[0]);
@@ -711,11 +729,10 @@ static void test_order_article_actions() {
     Order empty_order;
     OrderEditor empty_editor(empty_order);
     OrderEditor::Columns empty_columns(empty_editor);
-    const auto& placeholder = dynamic_cast<const Aligned&>(*empty_columns.items.children.at(1));
-    assert(placeholder.options.align == Align::Center && placeholder.options.align_y == Align::Center);
-    assert(placeholder.expands_x() && placeholder.expands_y());
-    const auto& label = dynamic_cast<const Text&>(*placeholder.child);
-    assert(label.content == "Empty" && label.options.bold && label.options.profile == Profile::TextDisabled);
+    assert(empty_columns.items.children.at(1).get() == &empty_editor.article_grid);
+    assert(empty_editor.article_grid.grid().children.empty());
+    const auto empty_label = Grid::empty_text();
+    assert(empty_label.content == "Empty" && empty_label.options.bold && empty_label.options.profile == Profile::TextDisabled);
 }
 
 static void test_orders() {
