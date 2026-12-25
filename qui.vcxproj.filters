@@ -36,6 +36,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="qui.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Demo.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -89,6 +92,12 @@
     <ClInclude Include="include\qui\app\window.hpp">
       <Filter>Header Files\app</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\backend\api.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\atlas.inl">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\backend\dpi.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
@@ -98,7 +107,13 @@
     <ClInclude Include="include\qui\backend\frame.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\backend\glfw.inl">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\backend\icons.hpp">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\implementation.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\backend\input.hpp">
@@ -107,13 +122,13 @@
     <ClInclude Include="include\qui\backend\lifecycle.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
-    <ClInclude Include="include\qui\backend\raylib_api.hpp">
+    <ClInclude Include="include\qui\backend\renderer.inl">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\backend\scissor.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
-    <ClInclude Include="include\qui\backend\shaders.hpp">
+    <ClInclude Include="include\qui\backend\shaders.h">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\backend\shapes.hpp">
@@ -125,13 +140,19 @@
     <ClInclude Include="include\qui\backend\ui_font.hpp">
       <Filter>Header Files\backend</Filter>
     </ClInclude>
+    <ClInclude Include="include\qui\backend\vendor\sokol_gfx.h">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\backend\vendor\stb_truetype.h">
+      <Filter>Header Files\backend</Filter>
+    </ClInclude>
     <ClInclude Include="include\qui\backend\win32\api.hpp">
       <Filter>Header Files\backend\win32</Filter>
     </ClInclude>
-    <ClInclude Include="include\qui\backend\win32\floating_frame.hpp">
+    <ClInclude Include="include\qui\backend\win32\d3d11.inl">
       <Filter>Header Files\backend\win32</Filter>
     </ClInclude>
-    <ClInclude Include="include\qui\backend\win32\window.hpp">
+    <ClInclude Include="include\qui\backend\win32\window.inl">
       <Filter>Header Files\backend\win32</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\backend\window.hpp">
@@ -268,7 +289,8 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="packages.config" />
+    <None Include="CMakeLists.txt" />
+    <None Include="include\qui\backend\ui.glsl" />
     <None Include="AGENTS.md">
       <Filter>Resource Files</Filter>
     </None>

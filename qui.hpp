@@ -49,3 +49,7 @@
 #include "include/qui/app/scene_transition.hpp"
 #include "include/qui/app/traffic_lights.hpp"
 #include "include/qui/app/window.hpp"
+
+#ifdef QUI_IMPLEMENTATION
+#include "include/qui/backend/implementation.hpp"
+#endif

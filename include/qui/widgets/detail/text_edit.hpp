@@ -188,8 +188,8 @@ namespace qui::detail {
 
             const bool kp7_as_home = (IsKeyPressed(KEY_KP_7) || IsKeyPressedRepeat(KEY_KP_7)) && !saw_char_7 && !detail::is_num_lock_on();
             const bool kp1_as_end = (IsKeyPressed(KEY_KP_1) || IsKeyPressedRepeat(KEY_KP_1)) && !saw_char_1 && !detail::is_num_lock_on();
-            bool go_home = IsKeyPressed(KEY_HOME) || IsKeyPressedRepeat(KEY_HOME) || detail::is_home_key_pressed() || kp7_as_home;
-            bool go_end = IsKeyPressed(KEY_END) || IsKeyPressedRepeat(KEY_END) || detail::is_end_key_pressed() || kp1_as_end;
+            bool go_home = IsKeyPressed(KEY_HOME) || IsKeyPressedRepeat(KEY_HOME) || kp7_as_home;
+            bool go_end = IsKeyPressed(KEY_END) || IsKeyPressedRepeat(KEY_END) || kp1_as_end;
 #ifdef __APPLE__
             if (cmd_mod && (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT))) go_home = true;
             if (cmd_mod && (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT))) go_end = true;

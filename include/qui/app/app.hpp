@@ -33,8 +33,8 @@ namespace qui {
         float regular_font_weight = 0.80f;
         float icon_font_weight = 0.0f;
         bool limit_fps_to_hz = true;
-        // False caches the floating frame around an opaque GPU-rendered interior.
-        // True uses the full per-pixel presenter for translucent interiors.
+        // Windows uses the monitor work area when true, the full monitor with an inset otherwise.
+        // Both modes support per-pixel alpha through DirectComposition.
         bool layered_window = true;
     };
 
@@ -51,39 +51,7 @@ namespace qui {
             colors(std::move(app_colors)),
             transition_mode(transition),
             options(std::move(app_options)) {
-            detail::enable_dpi_awareness();
-
-#if defined(_WIN32)
-            SetConfigFlags(FLAG_WINDOW_UNDECORATED |
-                (options.layered_window ? FLAG_WINDOW_HIDDEN : FLAG_WINDOW_RESIZABLE));
-#elif defined(__APPLE__)
-            SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_TRANSPARENT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-#else
-            SetConfigFlags(FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_TRANSPARENT | FLAG_VSYNC_HINT);
-#endif
-
-            InitWindow(800, 1000, title.c_str());
-            SetExitKey(KEY_NULL);
-
-#ifdef _WIN32
-            if (options.limit_fps_to_hz)
-            {
-                const int hz = GetMonitorRefreshRate(GetCurrentMonitor());
-                SetTargetFPS(hz > 0 ? hz : 60);
-            }
-            else
-            {
-                SetTargetFPS(0);
-            }
-#else
-            SetTargetFPS(0);
-#endif
-
-            if (!detail::init(options.layered_window)) {
-                CloseWindow();
-                return;
-            }
-            detail::set_app_window_title(title);
+            if (!detail::init(title.c_str(), options.layered_window, options.limit_fps_to_hz)) return;
 
             dpi_scale = detail::get_ui_scale() * options.dpi_scale_mul;
             font_regular = detail::load_ui_font(options.regular_font_path.c_str(), 16.0f * dpi_scale, options.regular_font_weight);
@@ -92,7 +60,7 @@ namespace qui {
             font_super_regular_bold = detail::defer_ui_font(options.bold_font_path, 20.0f * dpi_scale);
             font_title = detail::defer_ui_font(options.bold_font_path, 24.0f * dpi_scale);
             font_super_title = detail::defer_ui_font(options.bold_font_path, 28.0f * dpi_scale);
-            detail::g_bk.pending_icon_font_path = options.icon_font_path;
+            detail::g_bk.icon_path = options.icon_font_path;
 
             apply_theme(colors, dpi_scale);
             g_ctx.dpi_scale = dpi_scale;
@@ -124,7 +92,7 @@ namespace qui {
             detail::unload_ui_font(font_title);
             detail::unload_ui_font(font_super_title);
             detail::shutdown();
-            CloseWindow();
+            g_ctx.fonts = {};
         }
 
         template <typename T>
@@ -183,9 +151,6 @@ namespace qui {
                     }
                 }
 
-                BeginDrawing();
-                ClearBackground(BLANK);
-
                 auto it = states.find(scene_transition.current());
                 if (it != states.end() && it->second.ptr) {
                     it->second.ptr->render_frame(
@@ -196,8 +161,6 @@ namespace qui {
                         [this]() { request_close(); }
                     );
                 }
-
-                EndDrawing();
             }
 
             return 0;

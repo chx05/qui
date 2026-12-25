@@ -85,7 +85,7 @@ namespace qui {
 
             menu.marked_index = options.selected;
             menu.render();
-            if (auto choice = menu.take_selection()) select(std::stoull(choice->key));
+            if (auto choice = menu.take_selection()) select(static_cast<std::size_t>(std::stoull(choice->key)));
         }
 
     private:

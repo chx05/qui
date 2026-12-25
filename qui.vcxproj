@@ -22,7 +22,7 @@
     <VCProjectVersion>18.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{b212e4c5-3eec-477c-b5de-d3232cafd62e}</ProjectGuid>
-    <RootNamespace>RaylibGUI</RootNamespace>
+    <RootNamespace>qui</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
     <ProjectName>qui</ProjectName>
   </PropertyGroup>
@@ -142,6 +142,11 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <Content Include="Regular.ttf;Bold.ttf;Lucide.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="demo\entity_card.hpp" />
     <ClInclude Include="demo\entity_editor.hpp" />
     <ClInclude Include="demo\entity_view.hpp" />
@@ -158,21 +163,27 @@
     <ClInclude Include="include\qui\app\scene_transition.hpp" />
     <ClInclude Include="include\qui\app\traffic_lights.hpp" />
     <ClInclude Include="include\qui\app\window.hpp" />
+    <ClInclude Include="include\qui\backend\api.hpp" />
+    <ClInclude Include="include\qui\backend\atlas.inl" />
     <ClInclude Include="include\qui\backend\dpi.hpp" />
     <ClInclude Include="include\qui\backend\fonts.hpp" />
     <ClInclude Include="include\qui\backend\frame.hpp" />
+    <ClInclude Include="include\qui\backend\glfw.inl" />
     <ClInclude Include="include\qui\backend\icons.hpp" />
+    <ClInclude Include="include\qui\backend\implementation.hpp" />
     <ClInclude Include="include\qui\backend\input.hpp" />
     <ClInclude Include="include\qui\backend\lifecycle.hpp" />
-    <ClInclude Include="include\qui\backend\raylib_api.hpp" />
+    <ClInclude Include="include\qui\backend\renderer.inl" />
     <ClInclude Include="include\qui\backend\scissor.hpp" />
-    <ClInclude Include="include\qui\backend\shaders.hpp" />
+    <ClInclude Include="include\qui\backend\shaders.h" />
     <ClInclude Include="include\qui\backend\shapes.hpp" />
     <ClInclude Include="include\qui\backend\state.hpp" />
     <ClInclude Include="include\qui\backend\ui_font.hpp" />
+    <ClInclude Include="include\qui\backend\vendor\sokol_gfx.h" />
+    <ClInclude Include="include\qui\backend\vendor\stb_truetype.h" />
     <ClInclude Include="include\qui\backend\win32\api.hpp" />
-    <ClInclude Include="include\qui\backend\win32\floating_frame.hpp" />
-    <ClInclude Include="include\qui\backend\win32\window.hpp" />
+    <ClInclude Include="include\qui\backend\win32\d3d11.inl" />
+    <ClInclude Include="include\qui\backend\win32\window.inl" />
     <ClInclude Include="include\qui\backend\window.hpp" />
     <ClInclude Include="include\qui\core\color.hpp" />
     <ClInclude Include="include\qui\core\component.hpp" />
@@ -215,7 +226,7 @@
     <ClInclude Include="include\qui\widgets\text.hpp" />
     <ClInclude Include="include\qui\widgets\text_box.hpp" />
     <ClInclude Include="include\qui\widgets\unit_box.hpp" />
-    <ClInclude Include="lucide.hpp">
+    <ClInclude Include="Lucide.hpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
       </ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -229,20 +240,13 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="qui.cpp" />
     <ClCompile Include="Demo.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="AGENTS.md" />
-    <None Include="packages.config" />
+    <None Include="CMakeLists.txt" />
+    <None Include="include\qui\backend\ui.glsl" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="packages\raylib.6.2.0\build\native\raylib.targets" Condition="Exists('packages\raylib.6.2.0\build\native\raylib.targets')" />
-  </ImportGroup>
-  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
-    <PropertyGroup>
-      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
-    </PropertyGroup>
-    <Error Condition="!Exists('packages\raylib.6.2.0\build\native\raylib.targets')" Text="$([System.String]::Format('$(ErrorText)', 'packages\raylib.6.2.0\build\native\raylib.targets'))" />
-  </Target>
 </Project>

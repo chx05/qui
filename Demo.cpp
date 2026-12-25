@@ -3,32 +3,26 @@
 #include "demo/invoices_view.hpp"
 #include "demo/orders_view.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
 
-// Export from one translation unit in the executable. Define QUI_SYSTEM_GPU
-// to leave adapter selection entirely to Windows and the driver.
-#if defined(_WIN32) && !defined(QUI_SYSTEM_GPU)
-extern "C" {
-    __declspec(dllexport) DWORD NvOptimusEnablement = 1;
-}
-#endif
-
-
 using namespace qui;
 
 using namespace demo;
 
-#ifdef _WIN32
-// Run Demo.exe --benchmark to time a scrolling invoice panel without the login UI.
+// Run qui.exe --benchmark to time a scrolling invoice panel without the login UI.
 static int benchmark_invoices() {
     using namespace std::chrono;
-    if (!IsWindowReady() || !g_ctx.fonts.regular) return 1;
+    if (!g_ctx.fonts.regular) return 1;
     detail::center_window_on_current_monitor(1500, 900);
-    std::printf("Renderer %s, %dx%d, scale %.2f\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+    std::printf("Renderer %s, %dx%d, scale %.2f\n", detail::renderer_name(),
         GetRenderWidth(), GetRenderHeight(), g_ctx.dpi_scale);
 
     for (int count : { 21, 1000, 10000 }) {
@@ -45,10 +39,7 @@ static int benchmark_invoices() {
         bool stop = false;
         auto frame = [&](int i) {
             view.cards.scroll.scroll_y = std::fmod(i * 5.0f, std::max(1.0f, view.cards.scroll.content_h - 600.0f));
-            BeginDrawing();
-            ClearBackground(BLANK);
             panel.render_frame(1, 1, 1, nullptr, [&]() { stop = true; });
-            EndDrawing();
             return !stop && !detail::should_close_app();
             };
 
@@ -74,7 +65,6 @@ static int benchmark_invoices() {
     }
     return 0;
 }
-#endif
 
 int main(int argc, char** argv) {
 
@@ -108,9 +98,7 @@ int main(int argc, char** argv) {
         .layered_window = false
         });
 
-#ifdef _WIN32
     if (argc > 1 && std::strcmp(argv[1], "--benchmark") == 0) return benchmark_invoices();
-#endif
 
     LabeledTextBox textbox_username("Username", { .hint = "name@domain.com" });
     LabeledTextBox textbox_password("Password", { .hint = PASSWORD_HINT, .hide_content = true });

@@ -1,4 +1,4 @@
-// Separate executable so simulated input never changes the other tests' inline functions.
+// Keep simulated input separate from the other tests.
 #include <qui/backend/scissor.hpp>
 #include <qui/backend/shapes.hpp>
 #include <qui/widgets/label.hpp>

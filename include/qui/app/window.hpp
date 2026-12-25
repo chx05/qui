@@ -169,9 +169,7 @@ namespace qui {
             if (maximized) push_style_var(StyleVar::WindowRounding, 0.0f);
 
             const bool using_pop_pass = (pop_alpha < 0.999f || fabsf(pop_scale - 1.0f) > 0.001f);
-            detail::begin_ui_frame(win_rect, maximized, using_pop_pass);
-            if (using_pop_pass) detail::begin_pop_pass();
-            detail::begin_ui_blend();
+            detail::begin_ui_frame(win_rect);
 
             const Shadow& win_sh = g_style.window_shadow;
             detail::draw_sdf_rect(
@@ -211,7 +209,6 @@ namespace qui {
             for (auto& draw_fn : g_ctx.deferred_overlays) draw_fn();
             g_ctx.deferred_overlays.clear();
 
-            detail::end_ui_blend();
             if (using_pop_pass) detail::end_pop_pass(center, pop_alpha, pop_scale);
             detail::end_ui_frame();
 

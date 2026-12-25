@@ -1,16 +1,23 @@
 #pragma once
 
-#include "raylib_api.hpp"
-
+#include "api.hpp"
+#include <memory>
 #include <string>
+#include <unordered_map>
 
 namespace qui::detail {
-
-    struct UiFont {
-        mutable Font font = {};
-        float pt_size = 16.0f;
-        mutable bool owns_font = false;
-        mutable std::string pending_path;
+    struct Typeface;
+    struct Glyph {
+        int advance = 0;
+        int x = 0, y = 0;
+        Rectangle atlas = {};
     };
-
-} // namespace qui::detail
+    struct UiFont {
+        float pt_size = 16;
+        int pixels = 16;
+        float weight = 0;
+        mutable std::string pending_path;
+        mutable std::shared_ptr<Typeface> face;
+        mutable std::unordered_map<int, Glyph> glyphs;
+    };
+}

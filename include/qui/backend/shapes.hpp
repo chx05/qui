@@ -1,78 +1,54 @@
 #pragma once
-
 #include "state.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace qui::detail {
+    inline Float4 rgba(Color c) {
+        return { c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f };
+    }
 
-    inline void color_to_vec4(Color c, float out[4]) {
-        out[0] = static_cast<float>(c.r) / 255.0f;
-        out[1] = static_cast<float>(c.g) / 255.0f;
-        out[2] = static_cast<float>(c.b) / 255.0f;
-        out[3] = static_cast<float>(c.a) / 255.0f;
+    // Only merge adjacent draws. Overlapping translucent widgets depend on submission order.
+    inline void submit(const Instance& item) {
+        const auto& clips = g_bk.scissor_stack;
+        Rectangle r = clips.empty() ? Rectangle{0, 0, float(g_bk.width), float(g_bk.height)} : clips.back();
+        const auto& b = item.bounds;
+        if (r.width <= 0 || r.height <= 0 || b[0] >= r.x + r.width || b[1] >= r.y + r.height ||
+            b[0] + b[2] <= r.x || b[1] + b[3] <= r.y) return;
+        auto& batches = g_bk.batches;
+        auto same = [r](const Rectangle& c) {
+            return c.x == r.x && c.y == r.y && c.width == r.width && c.height == r.height;
+        };
+        if (batches.empty() || !same(batches.back().clip))
+            batches.push_back({r, int(g_bk.instances.size()), 0});
+        ++batches.back().count;
+        g_bk.instances.push_back(item);
     }
 
     inline void draw_sdf_rect(Rectangle box, float radius, Color fill_color,
         float border_width = 0.0f, Color border_color = BLANK,
         float shadow_spread = 0.0f, Vector2 shadow_offset = { 0.0f, 0.0f }, Color shadow_color = BLANK,
         Color rim_color = BLANK) {
-        const float pad_l = (shadow_spread > 0.01f) ? (shadow_spread + std::max(0.0f, -shadow_offset.x) + 2.0f) : 2.0f;
-        const float pad_r = (shadow_spread > 0.01f) ? (shadow_spread + std::max(0.0f, shadow_offset.x) + 2.0f) : 2.0f;
-        const float pad_t = (shadow_spread > 0.01f) ? (shadow_spread + std::max(0.0f, -shadow_offset.y) + 2.0f) : 2.0f;
-        const float pad_b = (shadow_spread > 0.01f) ? (shadow_spread + std::max(0.0f, shadow_offset.y) + 2.0f) : 2.0f;
-
-        const Rectangle quad = { box.x - pad_l, box.y - pad_t, box.width + pad_l + pad_r, box.height + pad_t + pad_b };
-        const float size_v[2] = { quad.width, quad.height };
-        const float box_off_v[2] = { pad_l, pad_t };
-        const float box_size_v[2] = { box.width, box.height };
-        const float shadow_off_v[2] = { shadow_offset.x, shadow_offset.y };
-        float fill_v[4], border_v[4], shadow_v[4], rim_v[4];
-        color_to_vec4(fill_color, fill_v);
-        color_to_vec4(border_color, border_v);
-        color_to_vec4(shadow_color, shadow_v);
-        color_to_vec4(rim_color, rim_v);
-
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_size, size_v, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_box_offset, box_off_v, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_box_size, box_size_v, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_radius, &radius, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_border_w, &border_width, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_fill_col, fill_v, SHADER_UNIFORM_VEC4);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_border_col, border_v, SHADER_UNIFORM_VEC4);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_shadow_off, shadow_off_v, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_shadow_spr, &shadow_spread, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_shadow_col, shadow_v, SHADER_UNIFORM_VEC4);
-        SetShaderValue(g_bk.rect_shader, g_bk.loc_rect_rim_col, rim_v, SHADER_UNIFORM_VEC4);
-
-        BeginShaderMode(g_bk.rect_shader);
-        DrawTexturePro(g_bk.white_tex, { 0.0f, 0.0f, 1.0f, 1.0f }, quad, { 0.0f, 0.0f }, 0.0f, WHITE);
-        EndShaderMode();
+        const float pad = shadow_spread > 0.01f ? shadow_spread + 2 : 2;
+        const float x = pad + std::max(0.f, -shadow_offset.x);
+        const float y = pad + std::max(0.f, -shadow_offset.y);
+        submit({
+            {box.x - x, box.y - y, box.width + 2 * pad + std::abs(shadow_offset.x),
+                box.height + 2 * pad + std::abs(shadow_offset.y)},
+            {x, y, box.width, box.height}, {radius, border_width, shadow_spread, 0},
+            {shadow_offset.x, shadow_offset.y}, rgba(fill_color), rgba(border_color),
+            rgba(shadow_color), rgba(rim_color)
+        });
     }
 
     inline void draw_sdf_line(Vector2 a, Vector2 b, float thickness, Color color) {
-        const float pad = thickness + 2.0f;
-        const float min_x = std::min(a.x, b.x) - pad;
-        const float min_y = std::min(a.y, b.y) - pad;
-        const float max_x = std::max(a.x, b.x) + pad;
-        const float max_y = std::max(a.y, b.y) + pad;
-        const Rectangle quad = { min_x, min_y, max_x - min_x, max_y - min_y };
-
-        const float size_v[2] = { quad.width, quad.height };
-        const float a_local[2] = { a.x - min_x, a.y - min_y };
-        const float b_local[2] = { b.x - min_x, b.y - min_y };
-        float col_v[4];
-        color_to_vec4(color, col_v);
-
-        SetShaderValue(g_bk.line_shader, g_bk.loc_line_size, size_v, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.line_shader, g_bk.loc_line_a, a_local, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.line_shader, g_bk.loc_line_b, b_local, SHADER_UNIFORM_VEC2);
-        SetShaderValue(g_bk.line_shader, g_bk.loc_line_thick, &thickness, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(g_bk.line_shader, g_bk.loc_line_color, col_v, SHADER_UNIFORM_VEC4);
-
-        BeginShaderMode(g_bk.line_shader);
-        DrawTexturePro(g_bk.white_tex, { 0.0f, 0.0f, 1.0f, 1.0f }, quad, { 0.0f, 0.0f }, 0.0f, WHITE);
-        EndShaderMode();
+        const float pad = thickness + 2;
+        const float x = std::min(a.x, b.x) - pad, y = std::min(a.y, b.y) - pad;
+        submit({
+            {x, y, std::abs(b.x - a.x) + 2 * pad, std::abs(b.y - a.y) + 2 * pad},
+            {a.x - x, a.y - y, b.x - x, b.y - y},
+            {thickness, 0, 0, 1}, {}, rgba(color), {}, {}, {}
+        });
     }
-
-} // namespace qui::detail
+}

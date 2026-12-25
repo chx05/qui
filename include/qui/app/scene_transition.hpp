@@ -69,7 +69,7 @@ namespace qui {
                 phase = Phase::PoppingIn;
             }
             else if (phase == Phase::PoppingIn && progress == 0.0f && step == 0.0f) {
-                // GetFrameTime() can be zero on the first frame after InitWindow.
+                // GetFrameTime() can be zero on the first frame after window creation.
                 step = 1.0f / 60.0f;
             }
             if (phase == Phase::PoppingIn) {

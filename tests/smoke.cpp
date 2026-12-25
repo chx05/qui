@@ -12,13 +12,60 @@
 void check_modules(qui::UiContext& context);
 
 static void check_wrapping() {
-    GlyphInfo glyphs[] = { { '?', 0, 0, 5 }, { 'a', 0, 0, 5 }, { 0xe9, 0, 0, 5 } };
-    Rectangle rects[3]{};
-    qui::detail::UiFont font{ .font = { .baseSize = 10, .glyphCount = 3,
-        .texture = { .id = 1 }, .recs = rects, .glyphs = glyphs } };
+    qui::detail::UiFont font{ .pt_size = 10, .pixels = 10 };
+    for (int cp : { 63, 32, 97, 0xe9 }) font.glyphs[cp].advance = 5;
     const auto lines = qui::wrap_text_lines(font, "a a\xc3\xa9" "aaa", 10, 10);
     assert(lines.size() == 4 && lines[0] == "a" && lines[1] == "a\xc3\xa9");
     assert(lines[2] == "aa" && lines[3] == "a");
+}
+
+static void check_backend() {
+    using namespace qui;
+    using namespace qui::detail;
+    for (int cp : { 65, 0xe9, 0x2022, 0x1f642 }) {
+        int count, read;
+        const char* text = CodepointToUTF8(cp, &count);
+        assert(GetCodepointNext(text, &read) == cp && read == count);
+    }
+    int read;
+    assert(GetCodepointNext("\xf0\x9f", &read) == '?' && read == 1);
+
+    g_bk.key(KEY_LEFT, true);
+    g_bk.button(MOUSE_BUTTON_LEFT, true);
+    g_bk.clear_events();
+    assert(IsKeyDown(KEY_LEFT) && !IsKeyPressed(KEY_LEFT));
+    assert(IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    g_bk.key(KEY_LEFT, true, true);
+    assert(IsKeyPressedRepeat(KEY_LEFT));
+    g_bk.release_input();
+    assert(!IsKeyDown(KEY_LEFT) && IsMouseButtonReleased(MOUSE_BUTTON_LEFT));
+
+    g_bk.width = g_bk.fb_width = 400;
+    g_bk.height = g_bk.fb_height = 300;
+    begin_ui_frame();
+    draw_sdf_rect({0, 0, 40, 40}, 3, WHITE);
+    draw_sdf_line({2, 2}, {5, 6}, 1, WHITE);
+    assert(g_bk.batches.size() == 1 && g_bk.batches[0].count == 2);
+    push_scissor({20, 20, 100, 100});
+    push_scissor({10, 10, 40, 40});
+    draw_sdf_rect({0, 0, 4, 4}, 0, WHITE);
+    assert(g_bk.instances.size() == 2);
+    draw_sdf_rect({25, 25, 5, 5}, 0, WHITE);
+    assert(g_bk.batches.size() == 2 && g_bk.batches[1].clip.width == 30);
+    pop_scissor();
+    pop_scissor();
+    auto font = load_ui_font("Regular.ttf", 20, 0.6f);
+    const auto size = measure_ui_text(font, "A\xc3\xa9", 20);
+    assert(size.x > 0 && size.y == 20 && font.glyphs.size() == 2);
+    draw_ui_text(font, "A\xc3\xa9", {10, 10}, 20, WHITE);
+    assert(g_bk.instances.size() == 5 && g_bk.batches.size() == 3);
+    assert(g_bk.instances.back().source[2] > 0 && font.glyphs.size() == 2);
+    g_bk.icon_path = "Lucide.ttf";
+    draw_icon_glyph(to_icon_codepoint(Lucide::gauge), {0, 0}, 16, WHITE);
+    assert(g_bk.instances.size() == 6);
+    begin_ui_frame();
+    assert(g_bk.instances.empty() && g_bk.batches.empty());
+    g_bk = {};
 }
 
 static void check_search() {
@@ -420,6 +467,7 @@ static void check_orders() {
 int main() {
     check_modules(qui::g_ctx);
     check_wrapping();
+    check_backend();
     check_search();
     check_unit_boxes();
     check_date_time_box();
