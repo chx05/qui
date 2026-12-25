@@ -119,8 +119,6 @@ namespace qui {
 
         bool empty() const { return entries.empty(); }
 
-    private:
-        friend struct ContextMenu;
         std::vector<std::shared_ptr<const ContextMenuEntry>> entries;
     };
 

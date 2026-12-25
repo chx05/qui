@@ -23,6 +23,9 @@ namespace {
     Rectangle grid_thumb;
     const char* paste = nullptr;
     const char* typed = "";
+    bool ctrl_held = false;
+    bool left_shift_held = false;
+    bool right_shift_held = false;
     std::string clipboard;
 }
 
@@ -57,7 +60,7 @@ namespace qui::detail {
 #define GetMouseWheelMove() (::wheel)
 #define GetMousePosition() (::mouse)
 #define IsKeyPressed(key) (((key) == KEY_ESCAPE && event == Event::Escape) || ((key) == KEY_V && ::paste))
-#define IsKeyDown(key) ((key) == KEY_LEFT_CONTROL && ::paste)
+#define IsKeyDown(key) (((key) == KEY_LEFT_CONTROL && (::paste || ::ctrl_held)) || ((key) == KEY_LEFT_SHIFT && ::left_shift_held) || ((key) == KEY_RIGHT_SHIFT && ::right_shift_held))
 #define GetClipboardText() (::paste)
 #define SetClipboardText(value) (::clipboard = (value))
 #define GetCharPressed() (*::typed ? *::typed++ : 0)
@@ -349,9 +352,11 @@ static void test_grid_selection() {
     Grid grid({ .columns = 2, .virtualize_rows = true }, first, OrderArticleCard(line));
     auto& second = dynamic_cast<Card&>(*grid.children.back());
     const Rectangle bounds{ 0, 0, 320, 180 };
-    auto click = [&](Vector2 p) {
+    auto click = [&](Vector2 p, bool ctrl = false) {
+        ctrl_held = ctrl;
         frame(grid, bounds, p, Event::Press);
         frame(grid, bounds, p, Event::Release);
+        ctrl_held = false;
     };
     const Vector2 a{ 10, 10 }, b{ 200, 10 };
     frame(grid, bounds, {}, Event::None);
@@ -366,9 +371,14 @@ static void test_grid_selection() {
     frame(grid, bounds, a, Event::RightPress);
     frame(grid, bounds, a, Event::RightRelease);
     assert(right_clicks == 0 && grid.take_context_cards().empty());
+    // Plain left click resets the selection to the clicked card.
     click(a);
-    assert(clicks == 2 && grid.selected_count() == 2 && !first.selection);
-    assert((grid.selected_cards() == std::vector<Card*>{ &first, &second }));
+    assert(clicks == 2 && grid.selected_count() == 1 && grid.is_selected(first) && !first.selection);
+    click(a);
+    assert(clicks == 3 && grid.selected_count() == 1 && grid.is_selected(first));
+    // Ctrl+click extends the multi-selection.
+    click(b, true);
+    assert(grid.selected_count() == 2 && (grid.selected_cards() == std::vector<Card*>{ &first, &second }));
     frame(grid, bounds, a, Event::RightPress);
     frame(grid, bounds, a, Event::RightRelease);
     assert(right_clicks == 1 && grid.take_context_cards() == grid.selected_cards());
@@ -388,11 +398,11 @@ static void test_grid_selection() {
     click(gap);
     assert(grid.selected_count() == 2);
     click(gap);
-    assert(!grid.selected_count() && clicks == 2);
+    assert(!grid.selected_count() && clicks == 3);
     click(a);
-    click(b);
+    click(b, true);
     assert(grid.selected_count() == 2);
-    click(b);
+    click(b, true);
     frame(grid, bounds, b, Event::None);
     assert(grid.selected_count() == 1 && !grid.is_selected(second) && second.draw_border.r == 229);
     grid.options.columns = 1;
@@ -401,7 +411,7 @@ static void test_grid_selection() {
     detail::g_bk.scissor_stack.push_back({ 0, y, bounds.width, 40 });
     click({ 10, y - 5 }); // Row gap outside the visible viewport.
     assert(grid.is_selected(first));
-    click({ 10, y + 10 });
+    click({ 10, y + 10 }, true);
     assert((grid.selected_cards() == std::vector<Card*>{ &first, &second }));
     detail::g_bk.scissor_stack.pop_back();
     grid.erase_if([&](const Child& child) { return child.get() == &first; });
@@ -427,6 +437,164 @@ static void test_grid_selection() {
     pop_style_color();
 }
 
+static void test_grid_shift_box_selection() {
+    using namespace demo;
+    int clicks = 0, right_clicks = 0;
+    Card first(Spacer(60, 60), { .on_click = [&] { ++clicks; }, .on_right_click = [&] { ++right_clicks; } });
+    Card second(Spacer(60, 60), { .on_click = [&] { ++clicks; }, .on_right_click = [&] { ++right_clicks; } });
+    Card third(Spacer(60, 60), { .on_click = [&] { ++clicks; }, .on_right_click = [&] { ++right_clicks; } });
+    Grid grid({ .columns = 2, .gap_x = 16.0f, .gap_y = 16.0f, .virtualize_rows = true, .selectable = false },
+        first, second, third);
+    const Rectangle bounds{ 0, 0, 320, 240 };
+    const Vector2 a{ 20, 20 }, b{ 200, 20 }, c{ 20, 140 }, gap{ 160, 20 };
+
+    // Non-selectable grids ignore Shift box selection and leave child events active.
+    left_shift_held = true;
+    frame(grid, bounds, a, Event::None);
+    assert(first.is_hovered && !grid.box_selecting);
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, b, Event::Held);
+    assert(!grid.box_selecting);
+    frame(grid, bounds, a, Event::Release);
+    assert(clicks == 1 && !grid.selected_count());
+    left_shift_held = false;
+
+    grid.options.selectable = true;
+    push_style_color(ColorSlot::TextDisabled, { 219, 211, 216 });
+    push_style_color(ColorSlot::Text, { 10, 20, 30 });
+
+    // Pre-select first card normally.
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, a, Event::Release);
+    assert(clicks == 2 && grid.selected_count() == 1 && grid.is_selected(first));
+    frame(grid, bounds, b, Event::None);
+    assert(second.is_hovered && second.hover_anim > 0.0f);
+    const float anim_before_shift = second.hover_anim;
+
+    // Holding Shift blocks hover, left click, and right click on grid children.
+    left_shift_held = true;
+    frame(grid, bounds, b, Event::None);
+    assert(!second.is_hovered && second.hover_anim < anim_before_shift);
+    assert(g_ctx.requested_cursor == MOUSE_CURSOR_DEFAULT);
+    frame(grid, bounds, b, Event::RightPress);
+    frame(grid, bounds, b, Event::RightRelease);
+    assert(right_clicks == 0 && grid.take_context_cards().empty());
+
+    // Shift+click without dragging toggles the touched card without firing on_click or clearing others.
+    frame(grid, bounds, b, Event::Press);
+    assert(grid.box_selecting && grid.is_selected(first) && grid.is_selected(second));
+    frame(grid, bounds, b, Event::Release);
+    assert(!grid.box_selecting && clicks == 2 && grid.selected_count() == 2);
+    assert(grid.is_selected(first) && grid.is_selected(second));
+
+    // Shift+click on empty space preserves selection.
+    frame(grid, bounds, gap, Event::Press);
+    frame(grid, bounds, gap, Event::Release);
+    assert(grid.selected_count() == 2);
+
+    // Shift+drag toggles each touched card (first: on->off, second: on->off, third: off->on)
+    // and draws the box in TextDisabled with badge fill/border alphas.
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, { 180, 130 }, Event::Held);
+    assert(grid.box_selecting && !grid.is_selected(first) && !grid.is_selected(second) && grid.is_selected(third));
+    assert(panel.x == 20 && panel.y == 20 && panel.width == 160 && panel.height == 110);
+    const Color expected_fill = Rgba(219, 211, 216).with_alpha(0.16f).to_color();
+    const Color expected_border = Rgba(219, 211, 216).with_alpha(0.42f).to_color();
+    assert(panel_color.r == expected_fill.r && panel_color.g == expected_fill.g &&
+        panel_color.b == expected_fill.b && panel_color.a == expected_fill.a);
+    assert(panel_border.r == expected_border.r && panel_border.g == expected_border.g &&
+        panel_border.b == expected_border.b && panel_border.a == expected_border.a);
+    // Moving back off second and third restores their pre-drag state before release.
+    frame(grid, bounds, { 100, 40 }, Event::Held);
+    assert(!grid.is_selected(first) && grid.is_selected(second) && !grid.is_selected(third));
+    // Releasing Shift mid-drag keeps box selection active and child events blocked until LMB release.
+    left_shift_held = false;
+    frame(grid, bounds, { 180, 130 }, Event::Held);
+    assert(grid.box_selecting && !first.is_hovered && !second.is_hovered && !third.is_hovered);
+    assert(!grid.is_selected(first) && !grid.is_selected(second) && grid.is_selected(third));
+    frame(grid, bounds, { 180, 130 }, Event::Release);
+    assert(!grid.box_selecting && panel_color.a != expected_fill.a && clicks == 2);
+    assert(panel.width == 152 && panel.height == 96);
+    assert((grid.selected_cards() == std::vector<Card*>{ &third }));
+
+    // Right Shift works identically, including horizontal 1D drags.
+    right_shift_held = true;
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, b, Event::Held);
+    assert(grid.box_selecting && grid.is_selected(first) && grid.is_selected(second) && grid.is_selected(third));
+    assert(panel.x == 20 && panel.y == 20 && panel.width == 180 && panel.height == 1);
+    frame(grid, bounds, b, Event::Release);
+    assert(!grid.box_selecting && grid.selected_count() == 3);
+    right_shift_held = false;
+
+    // Pressing Shift mid-click (after plain LMB/RMB press) cancels card click delivery.
+    frame(grid, bounds, a, Event::Press);
+    left_shift_held = true;
+    frame(grid, bounds, a, Event::Release);
+    assert(clicks == 2 && grid.selected_count() == 3);
+    left_shift_held = false;
+    frame(grid, bounds, a, Event::RightPress);
+    left_shift_held = true;
+    frame(grid, bounds, a, Event::RightRelease);
+    assert(right_clicks == 0 && grid.take_context_cards().empty());
+
+    // Opening a popup mid-drag cancels the box and restores the pre-drag selection.
+    frame(grid, bounds, a, Event::Press);
+    frame(grid, bounds, { 180, 130 }, Event::Held);
+    assert(!grid.is_selected(first) && !grid.is_selected(second) && !grid.is_selected(third));
+    g_ctx.popup_active_this_frame = true;
+    frame(grid, bounds, { 180, 130 }, Event::Held);
+    assert(!grid.box_selecting && grid.selected_count() == 3);
+    frame(grid, bounds, { 180, 130 }, Event::Release);
+    left_shift_held = false;
+
+    // Erasing a card during a drag removes it from both selection and base snapshot.
+    left_shift_held = true;
+    frame(grid, bounds, a, Event::Press);
+    grid.erase_if([&](const Child& child) { return child.get() == &third; });
+    frame(grid, bounds, { 200, 130 }, Event::Held);
+    frame(grid, bounds, { 200, 130 }, Event::Release);
+    assert(!grid.selected_count());
+    left_shift_held = false;
+
+    // ScrollableGrid: dragging the scrollbar thumb with Shift does not start box selection;
+    // wheel-scrolling mid-drag keeps the anchor in grid-local coordinates and selects offscreen cards.
+    ScrollableGrid list({ .columns = 1, .virtualize_rows = true, .selectable = true });
+    Card s1(Spacer(60, 120));
+    Card s2(Spacer(60, 120));
+    Card s3(Spacer(60, 120));
+    list.add(s1);
+    list.add(s2);
+    list.add(s3);
+    const Rectangle list_bounds{ 0, 0, 260, 200 };
+    frame(list, list_bounds, {}, Event::None);
+    assert(thumb.height > 0);
+    left_shift_held = true;
+    const Vector2 bar{ thumb.x + 1, thumb.y + 2 };
+    frame(list, list_bounds, bar, Event::Press);
+    frame(list, list_bounds, { bar.x, bar.y + 60 }, Event::Held);
+    assert(!list.grid().box_selecting && list.scroll.scroll_y > 0);
+    frame(list, list_bounds, { bar.x, bar.y + 60 }, Event::Release);
+    list.scroll.scroll_y = 0;
+    frame(list, list_bounds, { 40, 40 }, Event::Press);
+    frame(list, list_bounds, { 40, 180 }, Event::Held, -10.0f);
+    assert(list.scroll.scroll_y > 0 && list.grid().box_selecting);
+    frame(list, list_bounds, { 40, 180 }, Event::Release);
+    assert(list.grid().is_selected(s1) && list.grid().is_selected(s2) && list.grid().is_selected(s3));
+    // Verify clamping to viewport prevents touching unseen cards below scissor when not scrolled.
+    list.grid().clear_selection();
+    list.scroll.scroll_y = 0;
+    detail::g_bk.scissor_stack.push_back(list_bounds);
+    frame(list, list_bounds, { 40, 40 }, Event::Press);
+    frame(list, list_bounds, { 40, 450 }, Event::Held);
+    frame(list, list_bounds, { 40, 450 }, Event::Release);
+    detail::g_bk.scissor_stack.pop_back();
+    assert(list.grid().is_selected(s1) && list.grid().is_selected(s2) && !list.grid().is_selected(s3));
+    left_shift_held = false;
+
+    pop_style_color(2);
+}
+
 static void test_order_article_actions() {
     using namespace demo;
     struct Dialogs : OrdersView {
@@ -442,10 +610,12 @@ static void test_order_article_actions() {
     auto& order = view.rows.front().record;
     const Rectangle bounds{ 0, 0, 1100, 760 };
     auto settle = [&] { for (int i = 0; i < 12; ++i) frame(view, bounds, {}, Event::None); };
-    auto click = [&](Rectangle r, bool right = false) {
+    auto click = [&](Rectangle r, bool right = false, bool ctrl = false) {
         const Vector2 p{ r.x + 10, r.y + 10 };
+        ctrl_held = ctrl;
         frame(view, bounds, p, right ? Event::RightPress : Event::Press);
         frame(view, bounds, p, right ? Event::RightRelease : Event::Release);
+        ctrl_held = false;
     };
     auto open = [&](int index) {
         click(nested_cards[index], true);
@@ -464,23 +634,29 @@ static void test_order_article_actions() {
     auto& grid = editor.article_grid.grid();
     auto check_counter = [&](const char* expected) {
         OrderEditor::Columns columns(editor);
-        const auto& heading = *columns.items.children.front();
+        const auto& heading = dynamic_cast<const OrderEditor::Columns::ArticlesHeading&>(*columns.items.children.front());
+        assert(heading.title.content == "Articles");
         if (expected) {
-            const auto& row = dynamic_cast<const SplitRow&>(heading);
-            assert(dynamic_cast<const Text&>(*row.right).content == expected);
+            assert(heading.badge && heading.badge->label.text() == expected);
+            assert(heading.badge->options.profile == Profile::TextDisabled && heading.badge->options.dot);
         }
-        else assert(dynamic_cast<const IconedText&>(heading).content == "Articles");
+        else assert(!heading.badge);
     };
-    assert(!view.cards.grid().options.selectable && grid.options.selectable && nested_cards.size() == 3);
+    assert(view.cards.grid().options.selectable && grid.options.selectable && nested_cards.size() == 3);
     check_counter(nullptr);
+    assert(dot_count == 0);
     auto single = open(0);
     choose(single, 10);
     assert(clipboard == "5 x B" && !grid.selected_count());
+    const float first_card_y = nested_cards.front().y;
     click(nested_cards[1]);
+    frame(view, bounds, {}, Event::None);
+    assert(dot_count == 1);
+    assert(nested_cards.front().y - first_card_y < 0.01f && first_card_y - nested_cards.front().y < 0.01f);
     check_counter("1 selected");
     click(nested_cards[0], true);
     assert(!editor.article_menu.is_open() && grid.selected_count() == 1);
-    click(nested_cards[0]);
+    click(nested_cards[0], false, true);
     check_counter("2 selected");
     click(nested_cards[2], true);
     assert(!editor.article_menu.is_open());
@@ -491,7 +667,13 @@ static void test_order_article_actions() {
     assert(editor.article_menu.is_open());
     choose(multi, 51);
     assert(clipboard == "B,A" && grid.selected_count() == 2);
-    click(nested_cards[1]);
+    click(nested_cards[1]); // Plain click resets to a single selected card.
+    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[1])));
+    check_counter("1 selected");
+    click(nested_cards[1], false, true); // Ctrl+click deselects it.
+    assert(!grid.selected_count());
+    check_counter(nullptr);
+    click(nested_cards[0]);
     choose(open(0), 41); // Modify the single selected inventory article.
     assert(editor.article_editor && editor.article_editor->record.number == "B");
     editor.article_editor->name.content = "Blue pen";
@@ -501,8 +683,8 @@ static void test_order_article_actions() {
     assert(inventory.rows.back().record.name == "Blue pen" && inventory.dirty);
     assert(editor.articles.at("B").article.name == "Blue pen" && !editor.is_dirty());
     assert(!editor.article_editor && editor.modal.open && grid.selected_count() == 1);
-    click(nested_cards[1]);
-    choose(open(0), 82); // Remove follows Copy directly, including the repeated B.
+    click(nested_cards[1], false, true);
+    choose(open(0), 82); // Multi-select Remove removes both B (including repeat) and A.
     assert(grid.children.size() == 1 && !grid.selected_count() && editor.is_dirty());
     check_counter(nullptr);
     assert(order.items.size() == 4 && inventory.rows.size() == 2);
@@ -911,6 +1093,108 @@ static void test_combo_box() {
     pop_style_color();
 }
 
+static void test_entity_multi_select() {
+    using namespace demo;
+    const Rectangle bounds{ 0, 0, 1000, 600 };
+    auto card_rects = [] {
+        std::vector<Rectangle> result;
+        for (const auto& r : controls) if (r.height > 40) result.push_back(r);
+        return result;
+    };
+    auto run_flow = [&](auto& view, const char* expected_copy, const char* expected_delete_msg,
+        float copy_offset, float status1_offset, float status0_offset, float delete_offset) {
+        auto settle = [&] { for (int i = 0; i < 12; ++i) frame(view, bounds, {}, Event::None); };
+        auto click = [&](Rectangle r, bool right = false, bool ctrl = false) {
+            const Vector2 p{ r.x + 10, r.y + 10 };
+            ctrl_held = ctrl;
+            frame(view, bounds, p, right ? Event::RightPress : Event::Press);
+            frame(view, bounds, p, right ? Event::RightRelease : Event::Release);
+            ctrl_held = false;
+        };
+        auto open_multi = [&](Rectangle card) {
+            click(card, true);
+            assert(view.context_menu->menu.is_open() && view.context_menu->targets.size() == 2);
+            settle();
+            return panel;
+        };
+        settle();
+        auto cards = card_rects();
+        assert(cards.size() == 3);
+        click(cards[0]);
+        assert(view.cards.grid().selected_count() == 1);
+        click(cards[1], false, true);
+        assert(view.cards.grid().selected_count() == 2);
+        click(cards[2], true); // Unselected card right-click must be blocked.
+        assert(!view.context_menu->menu.is_open());
+
+        auto menu = open_multi(cards[0]);
+        click({ menu.x + 10, menu.y + copy_offset, 20, 20 });
+        settle();
+        assert(clipboard == expected_copy && view.cards.grid().selected_count() == 2);
+
+        if (status1_offset >= 0) {
+            menu = open_multi(cards[1]);
+            click({ menu.x + 10, menu.y + status1_offset, 20, 20 });
+            settle();
+            menu = open_multi(cards[0]);
+            click({ menu.x + 10, menu.y + status0_offset, 20, 20 });
+            settle();
+        }
+
+        menu = open_multi(cards[0]);
+        click({ menu.x + 10, menu.y + delete_offset, 20, 20 });
+        settle();
+        assert(view.confirmation.modal.open && view.confirmation.message == expected_delete_msg);
+        click(controls[controls.size() - 2]); // Cancel keeps records and selection.
+        settle();
+        assert(view.rows.size() == 3 && view.cards.grid().selected_count() == 2);
+
+        menu = open_multi(cards[0]);
+        click({ menu.x + 10, menu.y + delete_offset, 20, 20 });
+        settle();
+        click(controls.back()); // Confirm deletes the selected records.
+        settle();
+        assert(view.rows.size() == 1 && !view.cards.grid().selected_count());
+        assert(card_rects().size() == 1);
+    };
+
+    OrdersView orders({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Allocated },
+        { "ORD-3", OrderStatus::Inactive } });
+    run_flow(orders, "ORD-1,ORD-2", "Delete 2 orders?", 10, 51, 82, 123);
+    assert(orders.rows.front().record.number == "ORD-3");
+
+    OrdersView orders_status({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Inactive } });
+    auto click_orders = [&](Rectangle r, bool right = false, bool ctrl = false) {
+        ctrl_held = ctrl;
+        frame(orders_status, bounds, { r.x + 10, r.y + 10 }, right ? Event::RightPress : Event::Press);
+        frame(orders_status, bounds, { r.x + 10, r.y + 10 }, right ? Event::RightRelease : Event::Release);
+        ctrl_held = false;
+    };
+    frame(orders_status, bounds, {}, Event::None);
+    auto oc = card_rects();
+    click_orders(oc[0]);
+    click_orders(oc[1], false, true);
+    click_orders(oc[0], true);
+    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    click_orders({ panel.x + 10, panel.y + 51, 20, 20 }); // Mark all as Allocated
+    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    assert(orders_status.refresh().allocated_count == 2 && orders_status.refresh().inactive_count == 0);
+    click_orders(oc[0], true);
+    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    click_orders({ panel.x + 10, panel.y + 82, 20, 20 }); // Mark all as Inactive
+    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    assert(orders_status.refresh().inactive_count == 2 && orders_status.refresh().allocated_count == 0);
+
+    InvoicesView invoices({ { "INV-1", "A", 10, InvoiceStatus::Unpaid },
+        { "INV-2", "B", 20, InvoiceStatus::Paid }, { "INV-3", "C", 30, InvoiceStatus::Unpaid } });
+    run_flow(invoices, "INV-1,INV-2", "Delete 2 invoices?", 10, 51, 82, 123);
+    assert(invoices.rows.front().record.number == "INV-3");
+
+    InventoryView inventory({ { "A1", "Pen" }, { "A2", "Tray" }, { "A3", "Lamp" } });
+    run_flow(inventory, "A1,A2", "Delete 2 articles?", 10, -1, -1, 51);
+    assert(inventory.rows.front().record.number == "A3");
+}
+
 int main() {
     const Rgba red{ 210, 64, 64 };
     assert(!Label(Text("Red", { .color = red })).has_default_profile());
@@ -981,7 +1265,9 @@ int main() {
     test_orders();
     test_order_article_border();
     test_grid_selection();
+    test_grid_shift_box_selection();
     test_order_article_actions();
+    test_entity_multi_select();
     test_inventory();
     test_unit_box_validation();
     test_neutral_button();

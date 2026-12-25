@@ -6,6 +6,7 @@
 #include "order_card.hpp"
 #include "order_editor.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,8 +35,8 @@ struct OrderTotals {
         else ++inactive_count;
     }
 
-    Child controls(ComboBox& masks, float width) const {
-        return status_controls(masks, width,
+    Child controls(ComboBox& masks, float width, std::size_t selected = 0) const {
+        return status_controls(masks, width, selected,
             status_counter(Order::statuses[0], inactive_count),
             status_counter(Order::statuses[1], allocated_count));
     }

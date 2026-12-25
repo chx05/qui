@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace demo {
 using namespace qui;
@@ -81,9 +82,24 @@ template <typename Record>
 struct EntityMenu {
     ContextMenu menu;
     Record* target = nullptr;
+    std::vector<Record*> targets;
+
+    static Lucide status_icon(StatusOption option) {
+        return option.profile == Profile::Success ? Lucide::circle_check : Lucide::circle_minus;
+    }
+
+    static std::string join_codes(const std::vector<Record*>& records) {
+        std::string text;
+        for (const Record* record : records) {
+            if (!text.empty()) text.push_back(',');
+            text += record->number;
+        }
+        return text;
+    }
 
     void show(Record& record) {
         target = &record;
+        targets.clear();
         ContextMenuEntries copy;
         copy.add(IconedText(Lucide::hash, "Code"), "number");
         for (const auto& field : Record::copy_fields())
@@ -96,11 +112,28 @@ struct EntityMenu {
         };
         if constexpr (HasStatus<Record>) {
             const auto next = Record::statuses[static_cast<std::size_t>(record.next_status())];
-            menu.add(IconedText(next.profile == Profile::Success ? Lucide::circle_check : Lucide::circle_minus,
-                std::string("Mark as ") + next.label), "status");
+            menu.add(IconedText(status_icon(next), std::string("Mark as ") + next.label), "status");
         }
         menu.add(IconedText(Lucide::pencil, "Modify"), "modify");
         menu.add(ContextMenuSeparator{});
+        menu.add(IconedText(Lucide::trash_2, "Delete", { .profile = Profile::Error }), "delete");
+        menu.open_at(GetMousePosition());
+    }
+
+    void show_multi(std::vector<Record*> records) {
+        target = nullptr;
+        targets = std::move(records);
+        menu = {};
+        menu.add(IconedText(Lucide::copy, "Copy"), "copy");
+        menu.add(ContextMenuSeparator{});
+        if constexpr (HasStatus<Record>) {
+            for (std::size_t i = std::size(Record::statuses); i-- > 0; ) {
+                const auto option = Record::statuses[i];
+                menu.add(IconedText(status_icon(option), std::string("Mark all as ") + option.label),
+                    "status:" + std::to_string(i));
+            }
+            menu.add(ContextMenuSeparator{});
+        }
         menu.add(IconedText(Lucide::trash_2, "Delete", { .profile = Profile::Error }), "delete");
         menu.open_at(GetMousePosition());
     }
@@ -145,7 +178,7 @@ struct EntityCard : Card {
     }
 
     void on_right_click() override {
-        if (card_options.context_menu) card_options.context_menu->show(record);
+        if (!selection && card_options.context_menu) card_options.context_menu->show(record);
     }
 
     LayoutSize measure_content(float available_w, float available_h) override {

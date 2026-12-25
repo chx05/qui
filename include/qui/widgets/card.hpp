@@ -20,8 +20,18 @@ namespace qui {
         std::unordered_set<widget_id_t> ids;
         widget_id_t right_clicked = 0;
 
+        void select_only(widget_id_t id) {
+            ids.clear();
+            ids.insert(id);
+        }
+
         void toggle(widget_id_t id) {
             if (!ids.erase(id)) ids.insert(id);
+        }
+
+        void select(widget_id_t id, bool extend) {
+            if (extend) toggle(id);
+            else select_only(id);
         }
 
         bool allows_context_menu(widget_id_t id) const {
@@ -195,7 +205,10 @@ namespace qui {
             const bool r_clicked = item_behavior(id, in_card && !child_hovered && !child_claimed_r, &r_hov, &r_held, MOUSE_BUTTON_RIGHT);
 
             if (l_clicked) {
-                if (selection) selection->toggle(id);
+                if (selection) {
+                    const bool extend = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+                    selection->select(id, extend);
+                }
                 on_click();
             }
             if (r_clicked && (!selection || selection->allows_context_menu(id))) {

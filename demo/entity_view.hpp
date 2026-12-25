@@ -12,6 +12,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -60,21 +62,44 @@ inline Badge status_counter(StatusOption option, int count, std::string suffix =
     return Badge(std::format("{} {}{}", count, option.label, suffix), { .profile = option.profile });
 }
 
-template <typename... Badges>
-Child status_controls(ComboBox& masks, float width, Badges... badges) {
+inline Badge selection_badge(std::size_t count) {
+    return Badge(std::format("{} selected", count), { .profile = Profile::TextDisabled });
+}
+
+inline Child status_controls(ComboBox& masks, float width, std::vector<Badge> badges) {
+    if (badges.empty()) return make_child(masks);
     const float gap = 8.0f * g_ctx.dpi_scale;
-    const float needed = (badges.measure(width, 0).width + ...) + (sizeof...(badges) - 1) * gap;
-    if (needed > width)
-        return make_child(VerticalList({ .gap = 8.0f }, masks, std::move(badges)...));
+    float needed = static_cast<float>(badges.size() - 1) * gap;
+    for (auto& badge : badges) needed += badge.measure(width, 0).width;
+    if (needed > width) {
+        VerticalList column({ .gap = 8.0f }, masks);
+        for (auto& badge : badges) column.add(std::move(badge));
+        return make_child(std::move(column));
+    }
+    HorizontalList row({ .gap = 8.0f, .align = Align::Center });
+    for (auto& badge : badges) row.add(std::move(badge));
     if (needed + gap + masks.measure(width, 0).width > width)
-        return make_child(VerticalList({ .gap = 8.0f }, masks,
-            HorizontalList({ .gap = 8.0f, .align = Align::Center }, std::move(badges)...)));
-    return make_child(HorizontalList({ .gap = 8.0f, .align = Align::Center }, masks, std::move(badges)...));
+        return make_child(VerticalList({ .gap = 8.0f }, masks, std::move(row)));
+    HorizontalList combined({ .gap = 8.0f, .align = Align::Center }, masks);
+    for (auto& child : row.children) combined.children.push_back(std::move(child));
+    return make_child(std::move(combined));
+}
+
+template <typename... Badges>
+    requires (std::is_same_v<std::remove_cvref_t<Badges>, Badge> && ...)
+Child status_controls(ComboBox& masks, float width, std::size_t selected, Badges... badges) {
+    std::vector<Badge> all;
+    all.reserve(sizeof...(badges) + (selected ? 1 : 0));
+    (all.push_back(std::move(badges)), ...);
+    if (selected) all.push_back(selection_badge(selected));
+    return status_controls(masks, width, std::move(all));
 }
 
 struct NoTotals {
     void add(const auto&) {}
-    Child controls(ComboBox& masks, float) const { return make_child(masks); }
+    Child controls(ComboBox& masks, float width, std::size_t selected = 0) const {
+        return status_controls(masks, width, selected);
+    }
 };
 
 template <typename Options>
@@ -90,6 +115,7 @@ struct EntityView : Component {
     std::optional<Editor> editor;
     ConfirmModal confirmation;
     Record* pending_delete = nullptr;
+    std::vector<Record*> pending_deletes;
 
     explicit EntityView(std::vector<Record> records = {}, Options opts = {})
         : options(std::move(opts)),
@@ -97,7 +123,7 @@ struct EntityView : Component {
             .width = 280.0f, .leading_icon = to_icon_codepoint(Lucide::search),
             .debounce_ms = options.search_debounce_ms, .require_enter = options.search_require_enter }),
         cards({ .min_column_width = options.min_card_width, .gap_x = options.gap, .gap_y = options.gap,
-            .padding = page_padding, .virtualize_rows = true }) {
+            .padding = page_padding, .virtualize_rows = true, .selectable = true }) {
         set_records(std::move(records));
     }
 
@@ -108,6 +134,7 @@ struct EntityView : Component {
         editor.reset();
         confirmation = {};
         pending_delete = nullptr;
+        pending_deletes.clear();
         *context_menu = {};
         cards.clear();
         rows.clear();
@@ -123,24 +150,48 @@ struct EntityView : Component {
     }
 
     void confirm_delete(Record& record) {
+        pending_deletes.clear();
         pending_delete = &record;
         confirmation.show("Delete", std::format("Delete {} {}?", Record::noun, record.formatted_number()));
     }
 
+    void confirm_delete(std::vector<Record*> records) {
+        if (records.empty()) return;
+        if (records.size() == 1) {
+            confirm_delete(*records.front());
+            return;
+        }
+        pending_delete = nullptr;
+        pending_deletes = std::move(records);
+        confirmation.show("Delete", std::format("Delete {} {}?", pending_deletes.size(), Record::plural));
+    }
+
     void delete_record(const Record& record) {
-        auto it = std::find_if(rows.begin(), rows.end(), [&](const Row& row) {
-            return &row.record == &record;
-        });
-        if (it == rows.end()) return;
-        if (editor && &editor->record == &record) editor.reset();
-        if (pending_delete == &record) {
+        delete_records_set({ &record });
+    }
+
+    void delete_records(const std::vector<Record*>& records) {
+        if (records.empty()) return;
+        delete_records_set({ records.begin(), records.end() });
+    }
+
+    void delete_records_set(const std::unordered_set<const Record*>& doomed) {
+        if (doomed.empty()) return;
+        if (editor && doomed.contains(&editor->record)) editor.reset();
+        if (pending_delete && doomed.contains(pending_delete)) {
             pending_delete = nullptr;
             confirmation = {};
         }
-        if (context_menu->target == &record) *context_menu = {};
-        cards.clear();
-        rows.erase(it);
-        dirty = true;
+        std::erase_if(pending_deletes, [&](Record* ptr) { return doomed.contains(ptr); });
+        if (pending_deletes.empty() && !pending_delete) confirmation = {};
+        if (context_menu->target && doomed.contains(context_menu->target)) *context_menu = {};
+        for (Record* ptr : context_menu->targets) {
+            if (doomed.contains(ptr)) { *context_menu = {}; break; }
+        }
+        if (std::erase_if(rows, [&](const Row& row) { return doomed.contains(&row.record); })) {
+            cards.clear();
+            dirty = true;
+        }
     }
 
     void handle_menu_action(Record& record, std::string_view key) {
@@ -156,6 +207,23 @@ struct EntityView : Component {
             else confirm_delete(record);
         }
         else EntityMenu<Record>::copy(record, key);
+    }
+
+    void handle_multi_menu_action(const std::vector<Record*>& targets, std::string_view key) {
+        if (key == "copy") SetClipboardText(EntityMenu<Record>::join_codes(targets).c_str());
+        else if (key == "delete") {
+            *context_menu = {};
+            confirm_delete(targets);
+        }
+        else if constexpr (HasStatus<Record>) {
+            for (std::size_t i = 0; i < std::size(Record::statuses); ++i) {
+                if (key != "status:" + std::to_string(i)) continue;
+                const auto next = static_cast<decltype(targets.front()->status)>(i);
+                for (Record* record : targets) record->status = next;
+                dirty = true;
+                return;
+            }
+        }
     }
 
     void invalidate_records() {
@@ -200,7 +268,7 @@ struct EntityView : Component {
     void render(Rectangle bounds) override {
         const float width = bounds.width - 2.0f * page_padding * g_ctx.dpi_scale;
         PageHeader header({ .title = options.title, .wrap = true, .align = Align::End }, search);
-        header.below_title = refresh().controls(masks, width);
+        header.below_title = refresh().controls(masks, width, cards.grid().selected_count());
         VerticalList inset({ .padding_x = page_padding }, header);
         VerticalList layout({ .gap = 12.0f, .align = Align::Stretch }, inset);
         if (cards.grid().children.empty()) {
@@ -210,20 +278,44 @@ struct EntityView : Component {
         }
         else layout.add(cards);
         layout.render(bounds);
+        const auto context_cards = cards.grid().take_context_cards();
+        if (context_cards.size() == 1) {
+            context_menu->show(static_cast<EntityCard<Record>&>(*context_cards.front()).record);
+        }
+        else if (context_cards.size() > 1) {
+            std::vector<Record*> selected;
+            selected.reserve(context_cards.size());
+            for (Card* card : context_cards)
+                selected.push_back(&static_cast<EntityCard<Record>&>(*card).record);
+            context_menu->show_multi(std::move(selected));
+        }
         context_menu->menu.render();
-        if (auto choice = context_menu->menu.take_selection())
-            handle_menu_action(*context_menu->target, choice->key);
+        if (auto choice = context_menu->menu.take_selection()) {
+            if (!context_menu->targets.empty()) {
+                const auto selected = context_menu->targets;
+                handle_multi_menu_action(selected, choice->key);
+            }
+            else if (context_menu->target) {
+                handle_menu_action(*context_menu->target, choice->key);
+            }
+        }
         render_dialogs(g_ctx.overlay_bounds.width > 0 ? g_ctx.overlay_bounds : bounds);
     }
 
     void render_dialogs(Rectangle parent) {
         if (editor) {
-            if (editor->render_overlay(parent, !pending_delete)) invalidate_records();
+            if (editor->render_overlay(parent, !pending_delete && pending_deletes.empty())) invalidate_records();
             if (!editor->modal.open) editor.reset();
         }
-        if (pending_delete) {
-            if (confirmation.render_overlay(parent)) delete_record(*pending_delete);
-            else if (!confirmation.modal.open) pending_delete = nullptr;
+        if (pending_delete || !pending_deletes.empty()) {
+            if (confirmation.render_overlay(parent)) {
+                if (pending_delete) delete_record(*pending_delete);
+                else delete_records(std::exchange(pending_deletes, {}));
+            }
+            else if (!confirmation.modal.open) {
+                pending_delete = nullptr;
+                pending_deletes.clear();
+            }
         }
     }
 

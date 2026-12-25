@@ -5,6 +5,7 @@
 #include "invoice_card.hpp"
 #include "invoice_editor.hpp"
 
+#include <cstddef>
 #include <format>
 #include <optional>
 #include <string>
@@ -41,8 +42,8 @@ struct InvoiceTotals {
         }
     }
 
-    Child controls(ComboBox& masks, float width) const {
-        return status_controls(masks, width,
+    Child controls(ComboBox& masks, float width, std::size_t selected = 0) const {
+        return status_controls(masks, width, selected,
             status_counter(Invoice::statuses[1], paid_count, " \xE2\x80\xA2 " + format_price(paid_total, currency)),
             status_counter(Invoice::statuses[0], unpaid_count, " \xE2\x80\xA2 " + format_price(unpaid_total, currency)));
     }

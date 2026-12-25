@@ -178,15 +178,38 @@ struct OrderEditor : EntityEditor<Order> {
 
     // The form sets the preferred height. Only the cards scroll inside the space below their heading.
     struct Columns : Component {
+        // Keep the heading aligned with Status and the grid stationary when the pill appears.
+        struct ArticlesHeading : Component {
+            IconedText title{ Lucide::boxes, "Articles", { .profile = Profile::TextDisabled } };
+            std::optional<Badge> badge;
+
+            explicit ArticlesHeading(std::size_t count) {
+                if (count) badge.emplace(selection_badge(count));
+            }
+
+            LayoutSize measure(float available_w, float available_h) override {
+                const LayoutSize title_sz = title.measure(available_w, available_h);
+                if (!badge) return title_sz;
+                const LayoutSize badge_sz = badge->measure(available_w, available_h);
+                return { title_sz.width + 8.0f * g_ctx.dpi_scale + badge_sz.width, title_sz.height };
+            }
+
+            void render(Rectangle bounds) override {
+                const LayoutSize title_sz = title.measure(bounds.width, bounds.height);
+                title.render({ bounds.x, bounds.y, title_sz.width, title_sz.height });
+                if (!badge) return;
+                const float x = bounds.x + title_sz.width + 8.0f * g_ctx.dpi_scale;
+                const LayoutSize badge_sz = badge->measure(std::max(0.0f, bounds.width - (x - bounds.x)), bounds.height);
+                badge->render({ x, bounds.y, badge_sz.width, title_sz.height });
+            }
+        };
+
         OrderEditor& editor;
         VerticalList inputs, items;
 
         explicit Columns(OrderEditor& editor)
             : editor(editor), inputs(editor.order_fields()), items({ .gap = 6.0f, .align = Align::Stretch }) {
-            IconedText heading(Lucide::boxes, "Articles", { .profile = Profile::TextDisabled });
-            const auto count = editor.article_grid.grid().selected_count();
-            if (count) items.add(SplitRow(std::move(heading), Text(std::format("{} selected", count))));
-            else items.add(std::move(heading));
+            items.add(ArticlesHeading(editor.article_grid.grid().selected_count()));
             if (editor.articles.empty()) {
                 items.add(Aligned({ .align = Align::Center, .align_y = Align::Center, .expand_x = true, .expand_y = true },
                     Text("Empty", { .profile = Profile::TextDisabled, .bold = true })));

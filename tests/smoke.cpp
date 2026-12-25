@@ -307,6 +307,14 @@ static void check_inventory() {
     const Article sample{ "2000000000015", "Desk tray", 100, 200, 300, 450, 1, 37 };
     assert(sample.volume_dm3() == 6.0);
     assert(sample.to_quoted_row() == R"("2000000000015","Desk tray","100","200","300","6","450","1","37")");
+    assert((Article{ "1", "A", 210, 148, 12 }.formatted_volume() == "0.37"));
+    assert((Article{ "2", "B", 420, 160, 280 }.formatted_volume() == "18.82"));
+    assert((Article{ "3", "C", 100, 120, 100 }.formatted_volume() == "1.2"));
+    assert((Article{ "4", "D", 10, 10, 10 }.formatted_volume() == "0"));
+    Article rounded_article{ "5", "Notebook", 210, 148, 12 };
+    DetailedArticleCard rounded_card(rounded_article);
+    const auto rounded_fields = rounded_card.details();
+    assert(dynamic_cast<Text&>(*dynamic_cast<SplitRow&>(*rounded_fields.children[4]).right).content == "0.37 dm\xC2\xB3");
     InventoryView view({ sample, { "2000000000022", "Pen", 145, 12, 10, 9.5, 0 } });
     assert(view.refresh().controls(view.masks, 500).get() == &view.masks);
     auto& base = dynamic_cast<ArticleCard&>(*view.cards.grid().children.front());
@@ -464,6 +472,78 @@ static void check_orders() {
     assert(view.cards.grid().children.size() == 1);
 }
 
+static void check_entity_multi_select() {
+    using namespace demo;
+    using namespace qui;
+    auto check_badge = [](const Badge& badge, const char* expected) {
+        assert(badge.label.text() == expected);
+        assert(badge.options.profile == Profile::TextDisabled && badge.options.dot);
+    };
+    auto check_menu = [](const ContextMenu& menu, std::initializer_list<const char*> expected) {
+        assert(menu.entries.size() == expected.size());
+        std::size_t i = 0;
+        for (const char* label : expected) {
+            const auto& entry = *menu.entries[i++];
+            if (!label) assert(dynamic_cast<const ContextMenuSeparator*>(&entry));
+            else {
+                const auto& item = dynamic_cast<const ContextMenuItem&>(entry);
+                assert(item.value.label.text() == label);
+            }
+        }
+    };
+
+    OrdersView orders({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Allocated },
+        { "ORD-3", OrderStatus::Inactive } });
+    const auto order_row = orders.refresh().controls(orders.masks, 900, 2);
+    const auto& order_list = dynamic_cast<const HorizontalList&>(*order_row);
+    assert(order_list.children.size() == 4);
+    assert(dynamic_cast<const Badge&>(*order_list.children[1]).label.text() == "2 Inactive");
+    assert(dynamic_cast<const Badge&>(*order_list.children[2]).label.text() == "1 Allocated");
+    check_badge(dynamic_cast<const Badge&>(*order_list.children[3]), "2 selected");
+    assert(orders.cards.grid().options.selectable);
+    std::vector<Order*> order_targets = { &orders.rows.front().record, &std::next(orders.rows.begin())->record };
+    orders.context_menu->show_multi(order_targets);
+    check_menu(orders.context_menu->menu,
+        { "Copy", nullptr, "Mark all as Allocated", "Mark all as Inactive", nullptr, "Delete" });
+    orders.handle_multi_menu_action(order_targets, "status:1");
+    assert(orders.refresh().allocated_count == 2 && orders.refresh().inactive_count == 1);
+    orders.handle_multi_menu_action(order_targets, "status:0");
+    assert(orders.refresh().inactive_count == 3 && orders.refresh().allocated_count == 0);
+    orders.delete_records(order_targets);
+    assert(orders.rows.size() == 1 && orders.rows.front().record.number == "ORD-3");
+
+    InvoicesView invoices({ { "INV-1", "A", 10, InvoiceStatus::Unpaid },
+        { "INV-2", "B", 20, InvoiceStatus::Paid }, { "INV-3", "C", 30, InvoiceStatus::Unpaid } });
+    const auto invoice_row = invoices.refresh().controls(invoices.masks, 900, 3);
+    const auto& invoice_list = dynamic_cast<const HorizontalList&>(*invoice_row);
+    assert(invoice_list.children.size() == 4);
+    check_badge(dynamic_cast<const Badge&>(*invoice_list.children[3]), "3 selected");
+    assert(invoices.cards.grid().options.selectable);
+    std::vector<Invoice*> invoice_targets = { &invoices.rows.front().record, &std::next(invoices.rows.begin())->record };
+    invoices.context_menu->show_multi(invoice_targets);
+    check_menu(invoices.context_menu->menu,
+        { "Copy", nullptr, "Mark all as Paid", "Mark all as Unpaid", nullptr, "Delete" });
+    invoices.handle_multi_menu_action(invoice_targets, "status:1");
+    assert(invoices.refresh().paid_count == 2 && invoices.refresh().unpaid_count == 1);
+    invoices.handle_multi_menu_action(invoice_targets, "status:0");
+    assert(invoices.refresh().unpaid_count == 3 && invoices.refresh().paid_count == 0);
+    invoices.delete_records(invoice_targets);
+    assert(invoices.rows.size() == 1 && invoices.rows.front().record.number == "INV-3");
+
+    InventoryView inventory({ { "A1", "Pen" }, { "A2", "Tray" }, { "A3", "Lamp" } });
+    assert(inventory.refresh().controls(inventory.masks, 900, 0).get() == &inventory.masks);
+    const auto inv_row = inventory.refresh().controls(inventory.masks, 900, 1);
+    const auto& inv_list = dynamic_cast<const HorizontalList&>(*inv_row);
+    assert(inv_list.children.size() == 2);
+    check_badge(dynamic_cast<const Badge&>(*inv_list.children[1]), "1 selected");
+    assert(inventory.cards.grid().options.selectable);
+    std::vector<Article*> article_targets = { &inventory.rows.front().record, &std::next(inventory.rows.begin())->record };
+    inventory.context_menu->show_multi(article_targets);
+    check_menu(inventory.context_menu->menu, { "Copy", nullptr, "Delete" });
+    inventory.delete_records(article_targets);
+    assert(inventory.rows.size() == 1 && inventory.rows.front().record.number == "A3");
+}
+
 int main() {
     check_modules(qui::g_ctx);
     check_wrapping();
@@ -475,6 +555,7 @@ int main() {
     check_order_articles();
     check_orders();
     check_inventory();
+    check_entity_multi_select();
 
     qui::apply_theme({}, 1.5f);
     const float rounding = qui::get_style().window_rounding;

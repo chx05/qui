@@ -126,7 +126,6 @@ namespace qui {
             Text::render(bounds);
         }
 
-    private:
         void update_text() {
             content = prefix + std::to_string(GetFPS()) + suffix;
         }

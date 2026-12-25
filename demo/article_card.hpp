@@ -22,7 +22,14 @@ struct Article {
 
     std::string formatted_number() const { return format_code(number); }
     double volume_dm3() const { return height_mm * width_mm * depth_mm / 1'000'000.0; }
-    std::string formatted_volume() const { return std::format("{:.9g}", volume_dm3()); }
+    std::string formatted_volume() const {
+        std::string out = std::format("{:.2f}", volume_dm3());
+        if (out.find('.') != std::string::npos) {
+            while (out.back() == '0') out.pop_back();
+            if (out.back() == '.') out.pop_back();
+        }
+        return out == "-0" ? "0" : out;
+    }
 
     static const auto& copy_fields() {
         static constexpr CopyField<Article> fields[] = {

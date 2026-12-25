@@ -9,6 +9,7 @@
 #include "../core/style.hpp"
 #include "../core/types.hpp"
 #include "../widgets/notice_modal.hpp"
+#include "../widgets/text.hpp"
 #include "traffic_lights.hpp"
 
 #include <algorithm>
@@ -187,6 +188,10 @@ namespace qui {
             g_ctx.overlay_bounds = win_rect;
             render(win_rect);
 
+#ifndef NDEBUG
+            render_debug_fps(win_rect, s);
+#endif
+
             handle_input_tab_navigation();
             const Rectangle drag_bounds = is_card ? win_rect : compute_header_bounds(win_rect, s);
             const bool maximized_now = !is_card && detail::is_app_maximized();
@@ -221,6 +226,23 @@ namespace qui {
     private:
         callback_t on_close_requested;
         bool suppress_drag_this_frame = false;
+#ifndef NDEBUG
+        FpsText fps_text{ { .profile = Profile::TextDisabled } };
+
+        void render_debug_fps(Rectangle win_rect, float s) {
+            constexpr float fps_scale = 0.75f;
+            fps_text.update_text();
+            const LayoutSize sz = fps_text.measure_styled(win_rect.width, win_rect.height, TextSize::Regular, false, fps_scale);
+            const float pad = options.padding * s;
+            const float margin_x = std::max(10.0f * s, pad);
+            const float margin_y = std::max(4.0f * s, (pad - sz.height) * 0.5f);
+            fps_text.render_styled(
+                { win_rect.x + win_rect.width - margin_x - sz.width,
+                  win_rect.y + win_rect.height - margin_y - sz.height,
+                  sz.width, sz.height },
+                nullptr, 0.75f, TextSize::Regular, false, fps_scale);
+        }
+#endif
 
         float resolve_topbar_gap(float s) const {
             if (options.topbar_gap >= 0.0f) return options.topbar_gap * s;
