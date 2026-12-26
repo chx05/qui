@@ -55,6 +55,11 @@ namespace qui {
             g_ctx.focused_input_id = 0;
         }
 
+        static LayoutSize size_limit(Rectangle parent) {
+            const float margin = 24.0f * g_ctx.dpi_scale;
+            return { std::max(1.0f, parent.width - margin), std::max(1.0f, parent.height - margin) };
+        }
+
         // Render after the background, before deferred dropdowns. The body is borrowed for this call.
         void render_overlay(Rectangle parent, Component& body, bool enabled = true) {
             if (!open) return;
@@ -68,8 +73,9 @@ namespace qui {
             }
 
             scroll.content = make_child(body);
-            const float w = std::clamp(width * s, 1.0f, std::max(1.0f, parent.width - 24.0f * s));
-            const float h = scroll.measure(w, std::max(1.0f, parent.height - 24.0f * s)).height;
+            const auto limit = size_limit(parent);
+            const float w = std::clamp(width * s, 1.0f, limit.width);
+            const float h = scroll.measure(w, limit.height).height;
             const Rectangle panel{ parent.x + (parent.width - w) * 0.5f,
                 parent.y + (parent.height - h) * 0.5f + 8.0f * s * (1.0f - opacity), w, h };
             const float alpha = g_ctx.content_alpha * opacity;

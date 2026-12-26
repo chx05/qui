@@ -37,6 +37,7 @@ namespace qui {
         bool virtualize_rows = false;
         float overscan = 32.0f; // logical units for shadows and hover effects
         bool selectable = false; // Left click selects one Card (or deselects if already selected); Ctrl+click toggles; Shift+drag box-toggles and blocks child mouse events.
+        float padding_top = -1.0f; // Overrides padding above the first row when set.
     };
 
     struct Grid : Component {
@@ -211,7 +212,7 @@ namespace qui {
                 }
             }
 
-            const float top = bounds.y + pad_;
+            const float top = bounds.y + pad_top_;
             auto first = rows_.begin();
             float limit = FLT_MAX;
             if (options.virtualize_rows && options.gap_y >= 0.0f && clip) {
@@ -228,21 +229,7 @@ namespace qui {
             const Vector2 mouse = background ? GetMousePosition() : Vector2{};
 
             {
-                struct RestoreInputBlock {
-                    bool active;
-                    bool prev_popup;
-                    bool prev_bypass;
-                    explicit RestoreInputBlock(bool block)
-                        : active(block),
-                        prev_popup(block ? std::exchange(g_ctx.popup_active_last_frame, true) : false),
-                        prev_bypass(block ? std::exchange(g_ctx.bypass_popup_block, false) : false) {
-                    }
-                    ~RestoreInputBlock() {
-                        if (!active) return;
-                        g_ctx.popup_active_last_frame = prev_popup;
-                        g_ctx.bypass_popup_block = prev_bypass;
-                    }
-                } block_guard(block_children);
+                detail::ScopedInputBlock block_guard(block_children);
 
                 for (auto it = first; it != rows_.end() && it->y <= limit; ++it) {
                     const Row& row = *it;
@@ -298,7 +285,7 @@ namespace qui {
         bool valid_ = false;
         size_t count_ = 0;
         int cols_ = 0;
-        float inner_w_ = 0, col_w_ = 0, height_ = 0, scale_ = 0, pad_ = 0, gap_x_ = 0, gap_y_ = 0;
+        float inner_w_ = 0, col_w_ = 0, height_ = 0, scale_ = 0, pad_ = 0, pad_top_ = 0, gap_x_ = 0, gap_y_ = 0;
 
         static bool intersects_selection_box(Rectangle box, Rectangle rect) {
             const bool ox = box.width > 0.0f
@@ -314,13 +301,14 @@ namespace qui {
             selection.ids = box_base_ids;
             const float box_bottom = local_box.y + local_box.height;
             for (const Row& row : rows_) {
-                const float row_y = pad_ + row.y;
+                const float row_y = pad_top_ + row.y;
                 if (options.gap_y >= 0.0f && row_y > box_bottom) break;
                 if (row_y + row.height < local_box.y) continue;
                 for (size_t j = row.begin; j < row.end; ++j) {
                     const auto& cell = cells_[j];
                     auto& child = children[cell.index];
-                    if (!child || !dynamic_cast<Card*>(child.get())) continue;
+                    auto* card = dynamic_cast<Card*>(child.get());
+                    if (!card || card->options.disabled) continue;
                     const float x = pad_ + float(j - row.begin) * (col_w_ + gap_x_);
                     const float h = options.equal_row_height ? row.height : cell.height;
                     if (intersects_selection_box(local_box, { x, row_y, col_w_, h })) {
@@ -333,12 +321,13 @@ namespace qui {
         void layout(float width) {
             const float s = g_ctx.dpi_scale;
             const float pad = options.padding * s;
+            const float pad_top = options.padding_top >= 0.0f ? options.padding_top * s : pad;
             const float gx = options.gap_x * s;
             const float gy = options.gap_y * s;
             const float inner = std::max(1.0f, width - 2.0f * pad);
             const int cols = resolve_columns(inner, gx, s);
             if (options.virtualize_rows && valid_ && count_ == children.size() &&
-                scale_ == s && inner_w_ == inner && pad_ == pad &&
+                scale_ == s && inner_w_ == inner && pad_ == pad && pad_top_ == pad_top &&
                 gap_x_ == gx && gap_y_ == gy && cols_ == cols) return;
 
             valid_ = false;
@@ -346,6 +335,7 @@ namespace qui {
             scale_ = s;
             inner_w_ = inner;
             pad_ = pad;
+            pad_top_ = pad_top;
             gap_x_ = gx;
             gap_y_ = gy;
             cols_ = cols;
@@ -368,11 +358,11 @@ namespace qui {
             }
             if (rows_.empty()) {
                 const float empty_h = empty_text().measure(inner, FLT_MAX).height;
-                height_ = std::max(2.0f * pad, empty_h);
+                height_ = std::max(pad_top + pad, empty_h);
                 valid_ = options.virtualize_rows && empty_h > 0.0f;
             }
             else {
-                height_ = 2.0f * pad + y + rows_.back().height;
+                height_ = pad_top + pad + y + rows_.back().height;
                 valid_ = options.virtualize_rows;
             }
         }

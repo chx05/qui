@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -39,6 +40,8 @@ struct UtcDateTimeBox : DateTimeBox {
 
 template <typename Record>
 struct EntityEditor {
+    // New records stay outside the view until submitted. Keep the reference stable across moves.
+    std::unique_ptr<Record> draft;
     Record& record;
     Modal modal{ .width = 320.0f };
     ConfirmModal discard;
@@ -86,7 +89,7 @@ struct EntityEditor {
     }
 
     bool apply_changes() {
-        if (!is_dirty() || !is_valid()) return false;
+        if ((!draft && !is_dirty()) || !is_valid()) return false;
         if constexpr (HasStatus<Record>)
             record.status = static_cast<decltype(record.status)>(status.selected_index());
         save_fields();
@@ -99,9 +102,11 @@ struct EntityEditor {
         else modal.close();
     }
 
+    static constexpr float field_gap = 6.0f;
+
     template <typename T>
     static VerticalList field(Lucide icon, const char* name, T&& control) {
-        return VerticalList({ .gap = 6.0f, .align = Align::Stretch },
+        return VerticalList({ .gap = field_gap, .align = Align::Stretch },
             IconedText(icon, name, { .profile = Profile::TextDisabled }),
             std::forward<T>(control));
     }
@@ -115,7 +120,7 @@ struct EntityEditor {
 
         void render(Rectangle bounds) override {
             editor.apply.options.disabled = !editor.is_valid();
-            right = editor.is_dirty() ? make_child(editor.apply) : Child{};
+            right = editor.draft || editor.is_dirty() ? make_child(editor.apply) : Child{};
             SplitRow::render(bounds);
         }
     };
@@ -130,8 +135,9 @@ struct EntityEditor {
         };
         VerticalList form({ .gap = 16.0f, .align = Align::Stretch },
             SplitRow(
-                BoldText(Record::title, { .profile = Profile::TextDisabled, .size = TextSize::Title }),
-                BoldText(record.formatted_number(), { .size = TextSize::Title }),
+                BoldText(draft ? std::format("New {}", Record::noun) : Record::title,
+                    { .profile = Profile::TextDisabled, .size = TextSize::Title }),
+                BoldText(draft ? "" : record.formatted_number(), { .size = TextSize::Title }),
                 { .gap = 8.0f, .align = Align::Center }),
             Divider{},
             fields(),

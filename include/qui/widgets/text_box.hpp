@@ -53,6 +53,7 @@ namespace qui {
         float hover_anim = 0.0f;
         float focus_anim = 0.0f;
         bool dragging = false;
+        bool touched = false;
 
         explicit TextBox(TextBoxOptions opts = {})
             : options(std::move(opts)) {
@@ -86,9 +87,14 @@ namespace qui {
             render_input(bounds);
         }
 
-    protected:
-        virtual bool show_error_border() const { return false; }
+        // Final validation can be stricter than the edits allowed while typing.
+        virtual bool is_valid() const { return true; }
 
+        virtual bool show_error_border() const {
+            return touched && g_ctx.focused_input_id != id && !is_valid();
+        }
+
+    protected:
         bool render_input(Rectangle bounds) {
             return render_input(bounds, nullptr, false, options.validator);
         }
@@ -120,6 +126,7 @@ namespace qui {
             }
 
             const bool focused = (g_ctx.focused_input_id == id) && !is_input_blocked();
+            if (focused) touched = true;
             mark_item_interaction(hovered, focused || dragging || g_ctx.active_item_id == id);
 
             detail::TextEdit edit{ content, cursor, sel_anchor, blink_timer };

@@ -14,7 +14,6 @@ namespace qui {
 
     struct UnitBox : TextBox {
         Label unit;
-        bool touched = false;
 
         explicit UnitBox(Label symbol, TextBoxOptions opts = {})
             : TextBox(std::move(opts)), unit(std::move(symbol)) {}
@@ -30,15 +29,10 @@ namespace qui {
         }
 
         // An editable draft (e.g. a partial date) may still lack a complete value.
-        virtual bool is_valid() const { return accepts(content); }
-
-        bool show_error_border() const override {
-            return touched && g_ctx.focused_input_id != id && !is_valid();
-        }
+        bool is_valid() const override { return accepts(content); }
 
         void render(Rectangle bounds) override {
             render_input(bounds, &unit, true, [this](std::string_view text) { return accepts(text); });
-            if (g_ctx.focused_input_id == id) touched = true;
         }
     };
 

@@ -154,6 +154,7 @@
     <ClInclude Include="demo\article_editor.hpp" />
     <ClInclude Include="demo\inventory_view.hpp" />
     <ClInclude Include="demo\order_card.hpp" />
+    <ClInclude Include="demo\order_article_picker.hpp" />
     <ClInclude Include="demo\order_editor.hpp" />
     <ClInclude Include="demo\orders_view.hpp" />
     <ClInclude Include="demo\invoice_card.hpp" />
@@ -218,6 +219,7 @@
     <ClInclude Include="include\qui\widgets\label.hpp" />
     <ClInclude Include="include\qui\widgets\labeled_text_box.hpp" />
     <ClInclude Include="include\qui\widgets\modal.hpp" />
+    <ClInclude Include="include\qui\widgets\step_modal.hpp" />
     <ClInclude Include="include\qui\widgets\notice_modal.hpp" />
     <ClInclude Include="include\qui\widgets\page_header.hpp" />
     <ClInclude Include="include\qui\widgets\search_box.hpp" />

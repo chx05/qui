@@ -1,13 +1,18 @@
 #pragma once
 
+#include "../qui.hpp"
 #include "article_card.hpp"
 #include "article_editor.hpp"
 #include "entity_view.hpp"
 
+#include <cstddef>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace demo {
 
@@ -41,6 +46,35 @@ struct InventoryViewOptions {
     }
 };
 
-using InventoryView = EntityView<InventoryViewOptions>;
+struct InventoryView : EntityView<InventoryViewOptions> {
+    using EntityView::EntityView;
+    Button new_article{ "New", { .width = 80.0f, .profile = Profile::Primary } };
+
+    void open_new() {
+        std::unordered_set<std::string> codes;
+        for (const auto& row : rows) codes.insert(row.record.number);
+
+        // Continue the demo's internal EAN-13 series, including records hidden by search.
+        std::string number;
+        for (std::size_t i = 1; ; ++i) {
+            number = std::format("2{:011}", i);
+            number += Ean13Box::check_digit(number);
+            if (!codes.contains(number)) break;
+        }
+        editor.emplace(std::make_unique<Article>(number, "New article", 1, 1, 1, 1, 0, 0));
+        editor->code.available = [codes = std::move(codes)](std::string_view code) {
+            return !codes.contains(std::string(code));
+        };
+    }
+
+    Child header_controls(float width) override {
+        new_article.on_click = [this] { open_new(); };
+        HorizontalList tools({ .gap = 8.0f, .align = Align::Center }, masks, new_article);
+        const auto count = cards.grid().selected_count();
+        if (tools.measure(width, 0).width > width)
+            return status_controls(VerticalList({ .gap = 8.0f }, masks, new_article), width, count);
+        return status_controls(std::move(tools), width, count);
+    }
+};
 
 } // namespace demo

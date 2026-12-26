@@ -394,11 +394,11 @@ static void check_order_articles() {
     };
     check(0, "B", "Pen", "5", "325");
     check(1, "A", "Tray", "1", "0");
-    check(2, "D", "Not in inventory", "4", "-");
+    check(2, "D", "Not in inventory", "4", "0");
     assert(!view.editor->is_dirty() && order.items.size() == 4);
     inventory.delete_record(inventory.rows.front().record);
     view.handle_menu_action(order, "modify");
-    check(1, "A", "Not in inventory", "1", "-");
+    check(1, "A", "Not in inventory", "1", "0");
     Order empty;
     assert(OrderEditor(empty, &inventory).article_grid.grid().children.empty());
 }
@@ -571,20 +571,21 @@ static void check_empty_grid() {
 
     const Rgba disabled{ 120, 130, 140, 255 };
     push_style_color(ColorSlot::TextDisabled, disabled);
-    auto collect_empty_glyphs = [&] {
+    auto collect_empty_glyphs = [&](float min_y = -1.0f) {
         std::vector<detail::Instance> out;
         for (const auto& inst : detail::g_bk.instances) {
-            if (inst.params[3] == 2.0f && inst.source[0] == 1.0f) out.push_back(inst);
+            // Header badges can use the same bold glyphs as the grid placeholder.
+            if (inst.params[3] == 2.0f && inst.source[0] == 1.0f && inst.bounds[1] > min_y)
+                out.push_back(inst);
         }
         return out;
     };
     auto assert_empty_centered = [&](Rectangle area, float min_y = -1.0f) {
-        const auto glyphs = collect_empty_glyphs();
+        const auto glyphs = collect_empty_glyphs(min_y);
         assert(glyphs.size() == 5);
         const float expected_x = area.x + (area.width - 30.0f) * 0.5f;
         assert(glyphs.front().bounds[0] == expected_x);
-        if (min_y >= 0.0f) assert(glyphs.front().bounds[1] > min_y);
-        else assert(glyphs.front().bounds[1] == area.y + (area.height - 12.0f) * 0.5f);
+        if (min_y < 0.0f) assert(glyphs.front().bounds[1] == area.y + (area.height - 12.0f) * 0.5f);
         assert(glyphs.front().fill[0] == disabled.r / 255.0f &&
             glyphs.front().fill[1] == disabled.g / 255.0f &&
             glyphs.front().fill[2] == disabled.b / 255.0f &&

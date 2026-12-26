@@ -66,33 +66,37 @@ inline Badge selection_badge(std::size_t count) {
     return Badge(std::format("{} selected", count), { .profile = Profile::TextDisabled });
 }
 
-inline Child status_controls(ComboBox& masks, float width, std::vector<Badge> badges) {
-    if (badges.empty()) return make_child(masks);
+template <typename Tools>
+Child status_controls(Tools&& tools, float width, std::vector<Badge> badges) {
+    if (badges.empty()) return make_child(std::forward<Tools>(tools));
     const float gap = 8.0f * g_ctx.dpi_scale;
     float needed = static_cast<float>(badges.size() - 1) * gap;
     for (auto& badge : badges) needed += badge.measure(width, 0).width;
-    if (needed > width) {
-        VerticalList column({ .gap = 8.0f }, masks);
-        for (auto& badge : badges) column.add(std::move(badge));
-        return make_child(std::move(column));
-    }
     HorizontalList row({ .gap = 8.0f, .align = Align::Center });
-    for (auto& badge : badges) row.add(std::move(badge));
-    if (needed + gap + masks.measure(width, 0).width > width)
-        return make_child(VerticalList({ .gap = 8.0f }, masks, std::move(row)));
-    HorizontalList combined({ .gap = 8.0f, .align = Align::Center }, masks);
-    for (auto& child : row.children) combined.children.push_back(std::move(child));
-    return make_child(std::move(combined));
+    if (needed + gap + tools.measure(width, 0).width <= width) {
+        row.add(std::forward<Tools>(tools));
+        for (auto& badge : badges) row.add(std::move(badge));
+        return make_child(std::move(row));
+    }
+    VerticalList column({ .gap = 8.0f }, std::forward<Tools>(tools));
+    if (needed > width) {
+        for (auto& badge : badges) column.add(std::move(badge));
+    }
+    else {
+        for (auto& badge : badges) row.add(std::move(badge));
+        column.add(std::move(row));
+    }
+    return make_child(std::move(column));
 }
 
-template <typename... Badges>
+template <typename Tools, typename... Badges>
     requires (std::is_same_v<std::remove_cvref_t<Badges>, Badge> && ...)
-Child status_controls(ComboBox& masks, float width, std::size_t selected, Badges... badges) {
+Child status_controls(Tools&& tools, float width, std::size_t selected, Badges... badges) {
     std::vector<Badge> all;
     all.reserve(sizeof...(badges) + (selected ? 1 : 0));
     (all.push_back(std::move(badges)), ...);
     if (selected) all.push_back(selection_badge(selected));
-    return status_controls(masks, width, std::move(all));
+    return status_controls(std::forward<Tools>(tools), width, std::move(all));
 }
 
 struct NoTotals {
@@ -231,10 +235,14 @@ struct EntityView : Component {
         cards.grid().invalidate_layout();
     }
 
+    bool needs_refresh() const {
+        return dirty || mask_index != masks.selected_index() || filter != search.query();
+    }
+
     const Totals& refresh() {
+        if (!needs_refresh()) return totals;
         const bool mask_changed = mask_index != masks.selected_index();
         const bool filter_changed = filter != search.query();
-        if (!dirty && !mask_changed && !filter_changed) return totals;
 
         if (filter_changed || mask_changed) cards.scroll.scroll_y = 0;
         mask_index = masks.selected_index();
@@ -265,13 +273,29 @@ struct EntityView : Component {
         return { available_w, available_h };
     }
 
-    void render(Rectangle bounds) override {
+    virtual Child header_controls(float width) {
+        return totals.controls(masks, width, cards.grid().selected_count());
+    }
+
+    // A picker can reuse the page layout without exposing editing or deletion commands.
+    void render_content(Rectangle bounds, bool compact = false) {
         const float width = bounds.width - 2.0f * page_padding * g_ctx.dpi_scale;
+        if (compact) {
+            auto tools = header_controls(width);
+            VerticalList header({ .gap = 6.0f, .align = Align::Stretch, .padding_x = page_padding }, *tools, search);
+            VerticalList({ .gap = 0.0f, .align = Align::Stretch }, header, cards).render(bounds);
+            return;
+        }
         PageHeader header({ .title = options.title, .wrap = true, .align = Align::End }, search);
-        header.below_title = refresh().controls(masks, width, cards.grid().selected_count());
+        header.below_title = header_controls(width);
         VerticalList inset({ .padding_x = page_padding }, header);
         VerticalList layout({ .gap = 12.0f, .align = Align::Stretch }, inset, cards);
         layout.render(bounds);
+    }
+
+    void render(Rectangle bounds) override {
+        refresh();
+        render_content(bounds);
         const auto context_cards = cards.grid().take_context_cards();
         if (context_cards.size() == 1) {
             context_menu->show(static_cast<EntityCard<Record>&>(*context_cards.front()).record);
@@ -298,7 +322,10 @@ struct EntityView : Component {
 
     void render_dialogs(Rectangle parent) {
         if (editor) {
-            if (editor->render_overlay(parent, !pending_delete && pending_deletes.empty())) invalidate_records();
+            if (editor->render_overlay(parent, !pending_delete && pending_deletes.empty())) {
+                if (editor->draft) add_record(editor->record);
+                else invalidate_records();
+            }
             if (!editor->modal.open) editor.reset();
         }
         if (pending_delete || !pending_deletes.empty()) {

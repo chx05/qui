@@ -5,6 +5,7 @@
 #include "article_editor.hpp"
 #include "entity_editor.hpp"
 #include "inventory_view.hpp"
+#include "order_article_picker.hpp"
 #include "order_card.hpp"
 
 #include <algorithm>
@@ -34,14 +35,13 @@ struct OrderArticleCard : ArticleCard {
 
     void on_hover() override {
         ArticleCard::on_hover();
-        if (line.in_inventory && line.requested > record.free_qty)
+        if (!line.in_inventory || line.requested > record.free_qty)
             draw_border = g_style.color(ColorSlot::Error);
     }
 
     Child footer() const override {
-        const auto free_qty = line.in_inventory ? std::optional{ record.free_qty } : std::nullopt;
         return make_child(Aligned({ .align = Align::End },
-            quantity_pair(line.requested, "/", free_qty)));
+            quantity_pair(line.requested, "/", line.in_inventory ? record.free_qty : 0u)));
     }
 };
 
@@ -53,10 +53,14 @@ struct OrderEditor : EntityEditor<Order> {
     TextBox recipient_address, recipient_email, recipient_name;
     std::unordered_map<std::string, OrderArticle> articles;
     ScrollableGrid article_grid{ { .min_column_width = min_article_width, .padding = 10.0f,
-        .virtualize_rows = true, .selectable = true } };
+        .virtualize_rows = true, .selectable = true, .padding_top = field_gap } };
     ContextMenu article_menu;
     std::vector<std::string> article_targets;
     std::unordered_set<std::string> removed_codes;
+    std::vector<OrderItem> added_items;
+    std::unordered_map<std::string, std::uint64_t> original_quantities;
+    Button add{ IconedText(Lucide::plus, "Add"), { .width = 70.0f, .profile = Profile::Primary } };
+    std::optional<OrderArticlePicker> picker;
     std::optional<ArticleEditor> article_editor;
     TabsList compact_fields{ { .initial_tabs = { "Order", "Recipient" }, .context_menu = {},
         .closable = false, .addable = false } };
@@ -68,6 +72,7 @@ struct OrderEditor : EntityEditor<Order> {
         activated_at(value.activated_at, true, Order::not_activated) {
         modal.width = 920.0f;
         modal.scroll.options.scrollable = false;
+        add.options.disabled = !inventory;
         recipient_address.content = value.recipient_address;
         recipient_email.content = value.recipient_email;
         recipient_name.content = value.recipient_name;
@@ -108,6 +113,7 @@ struct OrderEditor : EntityEditor<Order> {
                 article_menu.add(IconedText(Lucide::pencil, "Modify"), "modify");
             else article_menu.add(ContextMenuHeading(IconedText(Lucide::pencil, "Modify", { .profile = Profile::TextDisabled })));
         }
+        article_menu.add(IconedText(Lucide::list_ordered, "Modify quantity"), "quantity");
         article_menu.add(IconedText(Lucide::circle_minus, "Remove", { .profile = Profile::Error }), "remove");
         article_menu.open_at(GetMousePosition());
     }
@@ -121,13 +127,39 @@ struct OrderEditor : EntityEditor<Order> {
         }
     }
 
+    void apply_quantities(const OrderArticlePicker& source) {
+        if (!source.valid()) return;
+        for (const auto* input : source.selected) {
+            if (source.editing && !input->changed()) continue;
+            const auto& article = input->article;
+            const unsigned quantity = *input->value();
+            if (source.editing) {
+                auto& line = articles.at(article.number);
+                auto original = original_quantities.try_emplace(article.number, line.requested).first;
+                line.requested = quantity;
+                if (line.requested == original->second) original_quantities.erase(original);
+                continue;
+            }
+            auto [it, inserted] = articles.try_emplace(article.number, article, quantity, true);
+            if (!inserted) continue;
+            article_grid.add(OrderArticleCard(it->second));
+            added_items.push_back({ article.number, quantity });
+        }
+    }
+
     void remove_articles() {
-        removed_codes.insert(article_targets.begin(), article_targets.end());
+        std::unordered_set<std::string> targets(article_targets.begin(), article_targets.end());
         article_grid.grid().erase_if([&](const Child& child) {
             const auto& card = static_cast<const OrderArticleCard&>(*child);
-            return removed_codes.contains(card.record.number);
+            return targets.contains(card.record.number);
         });
-        for (const auto& code : article_targets) articles.erase(code);
+        for (const auto& code : article_targets) {
+            articles.erase(code);
+            original_quantities.erase(code);
+        }
+        // Removing a draft addition cancels it. Only original rows need deletion on Apply.
+        std::erase_if(added_items, [&](const OrderItem& item) { return targets.erase(item.article_code) != 0; });
+        removed_codes.merge(targets);
     }
 
     // Handle the menu inside the order modal, after the grid finishes iterating its cards.
@@ -149,11 +181,20 @@ struct OrderEditor : EntityEditor<Order> {
             article_menu = {};
             edit_article();
         }
+        else if (action->key == "quantity") {
+            article_menu = {};
+            picker.emplace(article_targets, articles);
+        }
         else if (action->key == "remove") remove_articles();
     }
 
     bool render_overlay(Rectangle parent, bool enabled) {
-        const bool saved = EntityEditor<Order>::render_overlay(parent, enabled && !article_editor);
+        add.on_click = [this] { if (inventory) picker.emplace(*inventory, articles); };
+        const bool saved = EntityEditor<Order>::render_overlay(parent, enabled && !article_editor && !picker);
+        if (picker) {
+            if (picker->render_overlay(parent, enabled)) apply_quantities(*picker);
+            if (!picker->dialog.modal.open) picker.reset();
+        }
         if (article_editor) {
             if (article_editor->render_overlay(parent, enabled)) {
                 const auto& article = article_editor->record;
@@ -178,29 +219,41 @@ struct OrderEditor : EntityEditor<Order> {
 
     // The form sets the preferred height. Only the cards scroll inside the space below their heading.
     struct Columns : Component {
-        // Keep the heading aligned with Status and the grid stationary when the pill appears.
+        // The entire heading starts at the same inset as Status, including the taller button.
         struct ArticlesHeading : Component {
+            Button& add;
+            float padding;
+            std::size_t count;
             IconedText title{ Lucide::boxes, "Articles", { .profile = Profile::TextDisabled } };
             std::optional<Badge> badge;
 
-            explicit ArticlesHeading(std::size_t count) {
+            explicit ArticlesHeading(OrderEditor& editor)
+                : add(editor.add), padding(editor.article_grid.grid().options.padding),
+                count(editor.article_grid.grid().selected_count()) {
                 if (count) badge.emplace(selection_badge(count));
             }
 
             LayoutSize measure(float available_w, float available_h) override {
-                const LayoutSize title_sz = title.measure(available_w, available_h);
-                if (!badge) return title_sz;
-                const LayoutSize badge_sz = badge->measure(available_w, available_h);
-                return { title_sz.width + 8.0f * g_ctx.dpi_scale + badge_sz.width, title_sz.height };
+                const float title_h = title.measure(available_w, available_h).height;
+                const float button_h = add.measure(available_w, available_h).height;
+                return { available_w, std::max(title_h, button_h) };
             }
 
             void render(Rectangle bounds) override {
+                const float pad = padding * g_ctx.dpi_scale;
+                const float gap = 8.0f * g_ctx.dpi_scale;
                 const LayoutSize title_sz = title.measure(bounds.width, bounds.height);
-                title.render({ bounds.x, bounds.y, title_sz.width, title_sz.height });
+                const LayoutSize btn = add.measure(bounds.width, bounds.height);
+                const float right = bounds.x + bounds.width - pad - btn.width;
+                title.render({ bounds.x + pad, bounds.y, title_sz.width, bounds.height });
+                add.render({ right, bounds.y + (bounds.height - btn.height) * 0.5f, btn.width, btn.height });
                 if (!badge) return;
-                const float x = bounds.x + title_sz.width + 8.0f * g_ctx.dpi_scale;
-                const LayoutSize badge_sz = badge->measure(std::max(0.0f, bounds.width - (x - bounds.x)), bounds.height);
-                badge->render({ x, bounds.y, badge_sz.width, title_sz.height });
+                const float x = bounds.x + pad + title_sz.width + gap;
+                const float room = right - gap - x;
+                if (badge->measure(room, bounds.height).width > room)
+                    badge->label = std::to_string(count);
+                if (badge->measure(room, bounds.height).width <= room)
+                    badge->render({ x, bounds.y, room, bounds.height });
             }
         };
 
@@ -208,8 +261,8 @@ struct OrderEditor : EntityEditor<Order> {
         VerticalList inputs, items;
 
         explicit Columns(OrderEditor& editor)
-            : editor(editor), inputs(editor.order_fields()), items({ .gap = 6.0f, .align = Align::Stretch }) {
-            items.add(ArticlesHeading(editor.article_grid.grid().selected_count()));
+            : editor(editor), inputs(editor.order_fields()), items({ .gap = 0.0f, .align = Align::Stretch }) {
+            items.add(ArticlesHeading(editor));
             items.add(editor.article_grid);
         }
 
@@ -285,7 +338,8 @@ struct OrderEditor : EntityEditor<Order> {
     }
 
     bool fields_changed() const override {
-        return !removed_codes.empty() || received_at.value() != order.received_at
+        return !removed_codes.empty() || !added_items.empty() || !original_quantities.empty()
+            || received_at.value() != order.received_at
             || (order.activated_at ? activated_at.value() != order.activated_at : !activated_at.content.empty())
             || recipient_address.content != order.recipient_address
             || recipient_email.content != order.recipient_email
@@ -298,6 +352,25 @@ struct OrderEditor : EntityEditor<Order> {
         if (!removed_codes.empty()) {
             std::erase_if(order.items, [&](const OrderItem& item) { return removed_codes.contains(item.article_code); });
             removed_codes.clear();
+        }
+        order.items.insert(order.items.end(), added_items.begin(), added_items.end());
+        added_items.clear();
+        if (!original_quantities.empty()) {
+            // Adjust repeated codes from the last row back, preserving earlier rows and their order.
+            for (auto it = order.items.rbegin(); it != order.items.rend(); ++it) {
+                const auto found = original_quantities.find(it->article_code);
+                if (found == original_quantities.end()) continue;
+                auto& total = found->second;
+                const auto requested = articles.at(it->article_code).requested;
+                if (total == requested) continue;
+                const auto earlier = total - it->quantity;
+                it->quantity = requested > earlier ? static_cast<unsigned>(requested - earlier) : 0;
+                total = earlier + it->quantity;
+            }
+            std::erase_if(order.items, [&](const OrderItem& item) {
+                return !item.quantity && original_quantities.contains(item.article_code);
+            });
+            original_quantities.clear();
         }
         order.received_at = *received_at.value();
         order.activated_at = activated_at.value();

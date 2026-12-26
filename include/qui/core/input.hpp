@@ -8,11 +8,28 @@
 
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace qui {
 
     inline bool is_input_blocked() {
         return g_ctx.popup_active_last_frame && !g_ctx.bypass_popup_block;
+    }
+
+    namespace detail {
+        struct ScopedInputBlock {
+            bool active, prev_popup, prev_bypass;
+            explicit ScopedInputBlock(bool block)
+                : active(block),
+                prev_popup(block && std::exchange(g_ctx.popup_active_last_frame, true)),
+                prev_bypass(block && std::exchange(g_ctx.bypass_popup_block, false)) {}
+
+            ~ScopedInputBlock() {
+                if (!active) return;
+                g_ctx.popup_active_last_frame = prev_popup;
+                g_ctx.bypass_popup_block = prev_bypass;
+            }
+        };
     }
 
     inline bool is_rect_hovered(Rectangle r) {

@@ -52,6 +52,7 @@ namespace qui {
         std::optional<Shadow> shadow;
         callback_t on_click;
         callback_t on_right_click;
+        bool disabled = false;
     };
 
     inline void draw_card_surface(Rectangle bounds, float scale, Rgba bg, Rgba border,
@@ -159,6 +160,7 @@ namespace qui {
         }
 
         void render(Rectangle bounds) override {
+            detail::ScopedInputBlock block(options.disabled);
             const float s = g_ctx.dpi_scale;
             const float pad = (options.padding >= 0.0f) ? (options.padding * s) : g_style.card_padding;
             const float accent_pad = options.accent_profile ? (4.0f * s) : 0.0f;
@@ -181,6 +183,9 @@ namespace qui {
             on_hover();
             if (selection && selection->ids.contains(id)) draw_border = g_style.color(ColorSlot::Text);
 
+            const float alpha = g_ctx.content_alpha;
+            const auto input_count = g_ctx.input_order.size();
+            if (options.disabled) g_ctx.content_alpha *= 0.5f;
             draw_card_surface(bounds, draw_scale, draw_bg, draw_border, options.rounding, options.shadow);
 
             const bool prev_hovered = g_ctx.any_item_hovered;
@@ -193,6 +198,10 @@ namespace qui {
                 std::max(0.0f, bounds.width - pad * 2.0f - accent_pad),
                 std::max(0.0f, bounds.height - pad * 2.0f)
                 });
+            if (options.disabled) {
+                g_ctx.content_alpha = alpha;
+                g_ctx.input_order.resize(input_count);
+            }
 
             const bool child_hovered = !prev_hovered && g_ctx.any_item_hovered;
             const bool child_claimed_l = (g_ctx.active_item_id != prev_active_l) ||

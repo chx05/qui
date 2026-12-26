@@ -65,6 +65,9 @@
     <ClInclude Include="demo\order_card.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="demo\order_article_picker.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="demo\order_editor.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -255,6 +258,9 @@
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\modal.hpp">
+      <Filter>Header Files\widgets</Filter>
+    </ClInclude>
+    <ClInclude Include="include\qui\widgets\step_modal.hpp">
       <Filter>Header Files\widgets</Filter>
     </ClInclude>
     <ClInclude Include="include\qui\widgets\notice_modal.hpp">

@@ -39,6 +39,7 @@
 #include "include/qui/widgets/notice_modal.hpp"
 #include "include/qui/widgets/page_header.hpp"
 #include "include/qui/widgets/search_box.hpp"
+#include "include/qui/widgets/step_modal.hpp"
 #include "include/qui/widgets/tab_view.hpp"
 #include "include/qui/widgets/tabs_list.hpp"
 #include "include/qui/widgets/text.hpp"
