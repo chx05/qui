@@ -405,12 +405,12 @@ static void test_grid_selection() {
     click(a);
     click(b, true);
     assert(grid.selected_count() == 2);
-    // Plain click on an already-selected card deselects just that card.
+    // Plain click keeps only the clicked card, even when it was already selected.
     click(b);
     frame(grid, bounds, b, Event::None);
-    assert(grid.selected_count() == 1 && grid.is_selected(first) && !grid.is_selected(second) && second.draw_border.r == 229);
+    assert(grid.selected_count() == 1 && grid.is_selected(second) && second.draw_border.r == 10);
     // Ctrl+click still toggles in multi-selection.
-    click(b, true);
+    click(a, true);
     assert(grid.selected_count() == 2);
     click(b, true);
     frame(grid, bounds, b, Event::None);
@@ -685,10 +685,10 @@ static void test_order_article_actions() {
     click(nested_cards[0]);
     click(nested_cards[1], false, true);
     check_counter("2 selected");
-    click(nested_cards[1]); // Plain click on an already-selected card deselects just that card.
-    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[0])));
+    click(nested_cards[1]); // Keep only the clicked article from the selection.
+    assert(grid.selected_count() == 1 && grid.is_selected(static_cast<Card&>(*grid.children[1])));
     check_counter("1 selected");
-    click(nested_cards[0], false, true); // Ctrl+click still deselects it.
+    click(nested_cards[1], false, true); // Ctrl+click still deselects it.
     assert(!grid.selected_count());
     check_counter(nullptr);
     click(nested_cards[0]);

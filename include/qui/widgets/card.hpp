@@ -31,7 +31,8 @@ namespace qui {
 
         void select(widget_id_t id, bool extend) {
             if (extend) toggle(id);
-            else if (!ids.erase(id)) select_only(id);
+            else if (ids.size() == 1 && ids.contains(id)) ids.clear();
+            else select_only(id);
         }
 
         bool allows_context_menu(widget_id_t id) const {
