@@ -40,6 +40,11 @@ struct Order {
     static constexpr auto noun = "order";
     static constexpr auto plural = "orders";
     static constexpr auto not_activated = "Not activated";
+    static std::string next_code() {
+        static std::uint64_t counter = 1000;
+        return "ORD-" + std::to_string(counter++);
+    }
+
     static constexpr StatusOption statuses[] = {
         { "Inactive", Profile::Warning, "Deallocate", true },
         { "Allocated", Profile::Success, "Allocate", true }

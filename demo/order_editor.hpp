@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -46,10 +47,20 @@ struct OrderArticleCard : ArticleCard {
     }
 };
 
+struct OrderCodeBox : TextBox {
+    std::unordered_set<std::string> existing;
+
+    bool is_valid() const override {
+        return content.find_first_not_of("# \t\r\n") != std::string::npos
+            && !existing.contains(format_code(content));
+    }
+};
+
 struct OrderEditor : EntityEditor<Order> {
     static constexpr float min_article_width = 260.0f;
     Order& order;
     InventoryView* inventory;
+    OrderCodeBox code;
     UtcDateTimeBox received_at, activated_at;
     TextBox recipient_address, recipient_email, recipient_name;
     std::unordered_map<std::string, OrderArticle> articles;
@@ -99,6 +110,13 @@ struct OrderEditor : EntityEditor<Order> {
                 it->second.in_inventory = true;
             }
         }
+    }
+
+    explicit OrderEditor(std::unique_ptr<Order> defaults, InventoryView* inventory = nullptr)
+        : OrderEditor(*defaults, inventory) {
+        draft = std::move(defaults);
+        code.content = order.number;
+        apply.label = "Create";
     }
 
     void show_article_menu(const std::vector<Card*>& cards) {
@@ -207,18 +225,20 @@ struct OrderEditor : EntityEditor<Order> {
     }
 
     VerticalList order_fields() {
-        return VerticalList({ .gap = 12.0f, .align = Align::Stretch },
-            field(Lucide::badge_check, "Status", status),
-            field(Lucide::inbox, "Received at", received_at),
-            field(Lucide::calendar_check, "Activated at", activated_at),
-            field(Lucide::map_pin, "Recipient address", recipient_address),
-            field(Lucide::mail, "Recipient email", recipient_email),
-            field(Lucide::user_round, "Recipient name", recipient_name));
+        VerticalList form({ .gap = 12.0f, .align = Align::Stretch });
+        if (draft) form.add(field(Lucide::hash, "Order code", code));
+        else form.add(field(Lucide::badge_check, "Status", status));
+        form.add(field(Lucide::inbox, "Received at", received_at));
+        if (!draft) form.add(field(Lucide::calendar_check, "Activated at", activated_at));
+        form.add(field(Lucide::map_pin, "Recipient address", recipient_address));
+        form.add(field(Lucide::mail, "Recipient email", recipient_email));
+        form.add(field(Lucide::user_round, "Recipient name", recipient_name));
+        return form;
     }
 
     // The form sets the preferred height. Only the cards scroll inside the space below their heading.
     struct Columns : Component {
-        // The entire heading starts at the same inset as Status, including the taller button.
+        // The entire heading starts level with the first field, including the taller button.
         struct ArticlesHeading : Component {
             Button& add;
             float padding;
@@ -288,11 +308,14 @@ struct OrderEditor : EntityEditor<Order> {
                 items.render(bounds);
                 return;
             }
-            const int start = tabs.active_tab_title() == "Recipient" ? 3 : 0;
+            const auto split = inputs.children.size() - 3;
+            const bool recipient = tabs.active_tab_title() == "Recipient";
+            const auto end = recipient ? inputs.children.size() : split;
             VerticalList group({ .gap = 0.0f, .align = Align::Stretch });
-            for (int i = start; i < start + 3; ++i) group.add(*inputs.children[i]);
+            for (std::size_t i = recipient ? split : 0; i < end; ++i) group.add(*inputs.children[i]);
             const float extra = bounds.height - group.measure(bounds.width, bounds.height).height;
-            group.options.gap = std::clamp(extra / (2.0f * g_ctx.dpi_scale), 0.0f, 12.0f);
+            const float gaps = static_cast<float>(group.children.size() - 1) * g_ctx.dpi_scale;
+            group.options.gap = std::clamp(extra / gaps, 0.0f, 12.0f);
             group.render(bounds);
         }
 
@@ -337,16 +360,18 @@ struct OrderEditor : EntityEditor<Order> {
     }
 
     bool fields_changed() const override {
-        return !removed_codes.empty() || !added_items.empty() || !original_quantities.empty()
+        return (draft && code.content != order.number)
+            || !removed_codes.empty() || !added_items.empty() || !original_quantities.empty()
             || received_at.value() != order.received_at
             || recipient_address.content != order.recipient_address
             || recipient_email.content != order.recipient_email
             || recipient_name.content != order.recipient_name;
     }
 
-    bool is_valid() const override { return received_at.is_valid(); }
+    bool is_valid() const override { return (!draft || code.is_valid()) && received_at.is_valid(); }
 
     void save_fields() override {
+        if (draft) order.number = code.content;
         if (!removed_codes.empty()) {
             std::erase_if(order.items, [&](const OrderItem& item) { return removed_codes.contains(item.article_code); });
             removed_codes.clear();

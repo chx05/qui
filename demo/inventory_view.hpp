@@ -69,11 +69,7 @@ struct InventoryView : EntityView<InventoryViewOptions> {
 
     Child header_controls(float width) override {
         new_article.on_click = [this] { open_new(); };
-        HorizontalList tools({ .gap = 8.0f, .align = Align::Center }, masks, new_article);
-        const auto count = cards.grid().selected_count();
-        if (tools.measure(width, 0).width > width)
-            return status_controls(VerticalList({ .gap = 8.0f }, masks, new_article), width, count);
-        return status_controls(std::move(tools), width, count);
+        return header_with_action(width, new_article);
     }
 };
 

@@ -779,6 +779,101 @@ struct OrderDialogs : demo::OrdersView {
     }
 };
 
+static void test_new_order() {
+    using namespace demo;
+    using namespace std::chrono;
+    InventoryView inventory({ { "A", "Tray", 1, 2, 3, 4, 9 } });
+    OrderDialogs view({ { "ORD-1000" } }, { .inventory = &inventory });
+    view.search.content = "Alex";
+    view.search.update(0, true);
+    view.refresh();
+    assert(view.cards.grid().children.empty());
+
+    const Rectangle bounds{ 0, 0, 1100, 760 };
+    auto settle = [&] { for (int i = 0; i < 12; ++i) frame(view, bounds, {}, Event::None); };
+    auto click = [&](Rectangle r) {
+        const Vector2 p{ r.x + 8, r.y + 8 };
+        frame(view, bounds, p, Event::Press);
+        frame(view, bounds, p, Event::Release);
+    };
+    settle();
+    auto header = view.header_controls(bounds.width);
+    const Vector2 button{ view.masks.measure(bounds.width, 40).width + 16, 20 };
+    const auto before = floor<seconds>(system_clock::now());
+    frame(*header, { 0, 0, bounds.width, 40 }, button, Event::Press);
+    frame(*header, { 0, 0, bounds.width, 40 }, button, Event::Release);
+    settle();
+    assert(view.new_order.options.profile == Profile::Primary && view.editor && view.editor->draft);
+    auto& editor = *view.editor;
+    assert(editor.code.content == "ORD-1001" && !editor.is_dirty() && editor.is_valid());
+    assert(editor.received_at.value() >= before && editor.received_at.value() <= floor<seconds>(system_clock::now()));
+    assert(editor.recipient_address.content.empty() && editor.recipient_email.content.empty()
+        && editor.recipient_name.content.empty());
+    assert(editor.articles.empty() && nested_cards.empty() && editor.article_grid.grid().children.empty());
+    assert(controls.size() == 8 && controls[5].x > controls[0].x + controls[0].width);
+    assert(editor.apply.label.text() == "Create" && !editor.apply.options.disabled);
+
+    const Rectangle compact{ 0, 0, 420, 400 };
+    frame(view, compact, {}, Event::None);
+    assert(controls.size() == 4); // Code, received at and the footer.
+    auto& tabs = editor.compact_stacked;
+    tabs.active_tab_id = tabs.tabs[1].tab_id;
+    frame(view, compact, {}, Event::None);
+    assert(controls.size() == 5); // All three recipient fields.
+    tabs.active_tab_id = tabs.tabs[2].tab_id;
+    frame(view, compact, {}, Event::None);
+    assert(controls.size() == 3); // Add and the footer.
+    settle();
+
+    click(controls.front());
+    assert(g_ctx.focused_input_id == editor.code.id);
+    for (auto invalid : { "", "  ", "ORD-1000", "#ORD-1000" }) {
+        editor.code.content = invalid;
+        assert(!editor.is_valid() && !editor.apply_changes());
+    }
+    click(controls.back());
+    assert(editor.code.show_error_border() && editor.apply.options.disabled && view.rows.size() == 1);
+    editor.code.content = "CUSTOM-1";
+    editor.received_at.content.clear();
+    assert(!editor.is_valid());
+    const auto received = sys_days{ 2026y/May/1 } + 12h + 30min;
+    editor.received_at.set_value(received);
+    editor.recipient_address.content = "Via Roma 1";
+    editor.recipient_email.content = "alex@example.com";
+    editor.recipient_name.content = "Alex";
+    click(controls[5]);
+    settle();
+    assert(editor.picker && nested_cards.size() == 1);
+    click(nested_cards.front());
+    click(controls.back());
+    settle();
+    editor.picker->selected.front()->content = "3";
+    click(controls.back());
+    settle();
+    assert(!editor.picker && nested_cards.size() == 1 && nested_cards.front().x > controls[0].x + controls[0].width);
+    assert(view.rows.size() == 1 && editor.order.items.empty());
+    click(controls.back());
+    settle();
+    assert(!view.editor && view.rows.size() == 2 && view.refresh().inactive_count == 1);
+    const auto& order = view.rows.back().record;
+    assert(order.number == "CUSTOM-1" && order.received_at == received && !order.activated_at);
+    assert(order.recipient_address == "Via Roma 1" && order.recipient_email == "alex@example.com"
+        && order.recipient_name == "Alex");
+    assert(order.formatted_items() == "3 x A" && inventory.rows.front().record.free_qty == 9);
+
+    view.open_new();
+    settle();
+    assert(view.editor->code.content == "ORD-1002" && view.editor->articles.empty());
+    view.editor->code.content = "Discard me";
+    frame(view, bounds, {}, Event::Escape);
+    settle();
+    assert(view.editor->discard.modal.open);
+    click(controls.back());
+    settle();
+    settle();
+    assert(!view.editor && view.rows.size() == 2);
+}
+
 static void test_order_article_actions() {
     using namespace demo;
     InventoryView inventory({ { "A", "Tray", 10, 20, 30, 40, 4 }, { "B", "Pen", 1, 2, 3, 4, 9 } });
@@ -1758,6 +1853,7 @@ int main() {
     test_invoice_menu();
     test_invoice_dialogs();
     test_orders();
+    test_new_order();
     test_order_article_border();
     test_grid_selection();
     test_grid_shift_box_selection();

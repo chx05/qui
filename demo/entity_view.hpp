@@ -101,8 +101,9 @@ Child status_controls(Tools&& tools, float width, std::size_t selected, Badges..
 
 struct NoTotals {
     void add(const auto&) {}
-    Child controls(ComboBox& masks, float width, std::size_t selected = 0) const {
-        return status_controls(masks, width, selected);
+    template <typename Tools>
+    Child controls(Tools&& tools, float width, std::size_t selected = 0) const {
+        return status_controls(std::forward<Tools>(tools), width, selected);
     }
 };
 
@@ -312,6 +313,14 @@ struct EntityView : Component {
 
     virtual Child header_controls(float width) {
         return totals.controls(masks, width, cards.grid().selected_count());
+    }
+
+    Child header_with_action(float width, Button& action) {
+        HorizontalList tools({ .gap = 8.0f, .align = Align::Center }, masks, action);
+        const auto count = cards.grid().selected_count();
+        if (tools.measure(width, 0).width > width)
+            return totals.controls(VerticalList({ .gap = 8.0f }, masks, action), width, count);
+        return totals.controls(std::move(tools), width, count);
     }
 
     // A picker can reuse the page layout without exposing editing or deletion commands.

@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
         using namespace std::chrono;
         const auto& recipient = recipients[i % std::size(recipients)];
         Order order{
-            .number = "ORD-" + std::to_string(1000 + i),
+            .number = Order::next_code(),
             .status = i % 3 ? OrderStatus::Allocated : OrderStatus::Inactive,
             .received_at = sys_days{ 2026y/May/1 } + days{ i / 4 } + 8h + (i % 4) * 90min,
             .recipient_address = recipient.address,

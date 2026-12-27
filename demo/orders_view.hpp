@@ -6,10 +6,14 @@
 #include "order_card.hpp"
 #include "order_editor.hpp"
 
+#include <chrono>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace demo {
 using namespace qui;
@@ -35,8 +39,9 @@ struct OrderTotals {
         else ++inactive_count;
     }
 
-    Child controls(ComboBox& masks, float width, std::size_t selected = 0) const {
-        return status_controls(masks, width, selected,
+    template <typename Tools>
+    Child controls(Tools&& tools, float width, std::size_t selected = 0) const {
+        return status_controls(std::forward<Tools>(tools), width, selected,
             status_counter(Order::statuses[0], inactive_count),
             status_counter(Order::statuses[1], allocated_count));
     }
@@ -66,6 +71,27 @@ struct OrdersViewOptions {
     }
 };
 
-using OrdersView = EntityView<OrdersViewOptions>;
+struct OrdersView : EntityView<OrdersViewOptions> {
+    using EntityView::EntityView;
+    Button new_order{ "New", { .width = 80.0f, .profile = Profile::Primary } };
+
+    void open_new() {
+        std::unordered_set<std::string> codes;
+        for (const auto& row : rows) codes.insert(row.record.formatted_number());
+
+        auto order = std::make_unique<Order>();
+        do {
+            order->number = Order::next_code();
+        } while (codes.contains(order->formatted_number()));
+        order->received_at = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        editor.emplace(std::move(order), options.inventory);
+        editor->code.existing = std::move(codes);
+    }
+
+    Child header_controls(float width) override {
+        new_order.on_click = [this] { open_new(); };
+        return header_with_action(width, new_order);
+    }
+};
 
 } // namespace demo
