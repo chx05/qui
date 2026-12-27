@@ -38,6 +38,7 @@ namespace qui {
         callback_t on_change;
         icon_codepoint_t leading_icon = 0;
         text_validator_t validator;
+        bool disabled = false;
     };
 
     struct TextBox : Component {
@@ -100,7 +101,9 @@ namespace qui {
         }
 
         bool render_input(Rectangle bounds, const Label* suffix, bool align_right, const text_validator_t& validator) {
-            g_ctx.input_order.push_back(id);
+            detail::ScopedDisabledInput disabled(id, options.disabled);
+            if (options.disabled) dragging = false;
+            else g_ctx.input_order.push_back(id);
 
             float font_size = 16.0f;
             const detail::UiFont* f = current_font(&font_size);

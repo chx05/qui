@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -49,7 +50,9 @@ struct Ean13Box : UnitBox {
 };
 
 struct QuantityBox : UnitBox {
-    QuantityBox() : UnitBox(Text("pcs", { .profile = Profile::TextDisabled, .bold = true })) {}
+    static Text symbol() { return Text("pcs", { .profile = Profile::TextDisabled, .bold = true }); }
+
+    QuantityBox() : UnitBox(symbol()) {}
 
     bool accepts(std::string_view text) const override {
         return text.find_first_not_of("0123456789") == std::string_view::npos && UnitBox::accepts(text);
@@ -102,18 +105,27 @@ struct ArticleEditor : EntityEditor<Article> {
     ArticleNameBox name;
     MeasurementBox height, width, depth, weight;
     QuantityBox quantity;
+    UnitBox allocated{ QuantityBox::symbol(), { .disabled = true } };
+    UnitBox total{ QuantityBox::symbol(), { .disabled = true } };
 
-    explicit ArticleEditor(Article& value)
+    explicit ArticleEditor(Article& value, float panel_width = 480.0f)
         : EntityEditor(value), height("mm", value.height_mm), width("mm", value.width_mm),
         depth("mm", value.depth_mm), weight("gr", value.weight_g) {
+        modal.width = panel_width;
         name.content = value.name;
+        quantity.content = std::to_string(value.free_qty);
     }
 
-    explicit ArticleEditor(std::unique_ptr<Article> defaults) : ArticleEditor(*defaults) {
+    explicit ArticleEditor(std::unique_ptr<Article> defaults) : ArticleEditor(*defaults, 320.0f) {
         draft = std::move(defaults);
         apply.label = "Import";
         code.content = record.number;
-        quantity.content = std::to_string(record.free_qty);
+    }
+
+    static VerticalList stock_column(Lucide icon, const char* label, UnitBox& box) {
+        auto column = field(icon, label, box);
+        column.options.expand_x = true;
+        return column;
     }
 
     VerticalList fields() override {
@@ -125,27 +137,33 @@ struct ArticleEditor : EntityEditor<Article> {
         form.add(field(Lucide::move_diagonal, "Depth", depth));
         form.add(field(Lucide::weight, "Weight", weight));
         if (draft) form.add(field(Lucide::boxes, "Initial quantity", quantity));
-        else form.add(field(Lucide::boxes, "Free and allocated", article_stock(record)));
+        else {
+            const auto free_qty = quantity.value();
+            allocated.content = std::to_string(record.allocated_qty);
+            total.content = free_qty ? std::to_string(std::uint64_t{*free_qty} + record.allocated_qty) : "-";
+            form.add(HorizontalList({ .gap = 8.0f, .align = Align::Stretch },
+                stock_column(Lucide::boxes, "Free", quantity),
+                stock_column(Lucide::lock_keyhole, "Allocated", allocated),
+                stock_column(Lucide::sigma, "Total", total)));
+        }
         return form;
     }
 
     bool fields_changed() const override {
-        return (draft && (code.content != record.number || quantity.value() != record.free_qty))
+        return (draft && code.content != record.number) || quantity.value() != record.free_qty
             || name.content != record.name || height.value() != record.height_mm
             || width.value() != record.width_mm || depth.value() != record.depth_mm
             || weight.value() != record.weight_g;
     }
 
     bool is_valid() const override {
-        return (!draft || (code.is_valid() && quantity.is_valid())) && name.is_valid()
+        return (!draft || code.is_valid()) && quantity.is_valid() && name.is_valid()
             && height.is_valid() && width.is_valid() && depth.is_valid() && weight.is_valid();
     }
 
     void save_fields() override {
-        if (draft) {
-            record.number = code.content;
-            record.free_qty = *quantity.value();
-        }
+        if (draft) record.number = code.content;
+        record.free_qty = *quantity.value();
         record.name = name.content;
         record.height_mm = *height.value();
         record.width_mm = *width.value();

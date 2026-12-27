@@ -12,6 +12,7 @@
 #include "../core/types.hpp"
 #include "../backend/dpi.hpp"
 #include "context_menu_entry.hpp"
+#include "text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -28,6 +30,16 @@ namespace qui {
 
     struct ContextMenu : Component, ContextMenuEntries {
         using ContextMenuEntries::ContextMenuEntries;
+
+        // Pass the number of targets, then append the actions for this selection.
+        static ContextMenu for_selection(std::size_t count) {
+            if (count <= 1) return {};
+            return {
+                ContextMenuHeading(Text("Multi selection", { .profile = Profile::TextDisabled }),
+                    Text(std::to_string(count), { .profile = Profile::TextDisabled })),
+                ContextMenuSeparator{}
+            };
+        }
 
         bool animated = true;
         float max_height = 0.0f; // Logical pixels including padding. Zero uses the whole viewport.

@@ -58,6 +58,13 @@ inline std::string format_datetime(std::chrono::sys_seconds value) {
 struct StatusOption {
     const char* label;
     Profile profile;
+    const char* action = nullptr;
+    bool confirm = false;
+
+    std::string action_label(bool multi) const {
+        if (action) return std::string(action) + (multi ? " all" : "");
+        return std::string(multi ? "Mark all as " : "Mark as ") + label;
+    }
 };
 
 template <typename Record>
@@ -112,7 +119,7 @@ struct EntityMenu {
         };
         if constexpr (HasStatus<Record>) {
             const auto next = Record::statuses[static_cast<std::size_t>(record.next_status())];
-            menu.add(IconedText(status_icon(next), std::string("Mark as ") + next.label), "status");
+            menu.add(IconedText(status_icon(next), next.action_label(false)), "status");
         }
         menu.add(IconedText(Lucide::pencil, "Modify"), "modify");
         menu.add(ContextMenuSeparator{});
@@ -123,14 +130,13 @@ struct EntityMenu {
     void show_multi(std::vector<Record*> records) {
         target = nullptr;
         targets = std::move(records);
-        menu = {};
+        menu = ContextMenu::for_selection(targets.size());
         menu.add(IconedText(Lucide::copy, "Copy"), "copy");
         menu.add(ContextMenuSeparator{});
         if constexpr (HasStatus<Record>) {
             for (std::size_t i = std::size(Record::statuses); i-- > 0; ) {
                 const auto option = Record::statuses[i];
-                menu.add(IconedText(status_icon(option), std::string("Mark all as ") + option.label),
-                    "status:" + std::to_string(i));
+                menu.add(IconedText(status_icon(option), option.action_label(true)), "status:" + std::to_string(i));
             }
             menu.add(ContextMenuSeparator{});
         }

@@ -6,6 +6,7 @@
 #include <cassert>
 #include <chrono>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -314,10 +315,51 @@ static void test_inventory() {
     view.handle_menu_action(card.record, action->key);
     auto settle = [&] { for (int i = 0; i < 10; ++i) frame(view, bounds, {}, Event::None); };
     settle();
-    assert(controls.size() == 6 && !view.editor->is_dirty());
+    assert(controls.size() == 9 && !view.editor->is_dirty());
+    assert(controls[5].x == controls[0].x && controls[5].width > 120);
+    for (int i : { 6, 7 }) {
+        assert(controls[i].width == controls[5].width && controls[i].y == controls[5].y);
+        const Vector2 p{ controls[i].x + 8, controls[i].y + 8 };
+        frame(view, bounds, p, Event::Press);
+        frame(view, bounds, p, Event::Release);
+        assert(!g_ctx.focused_input_id);
+    }
+    const Vector2 free_input{ controls[5].x + 8, controls[5].y + 8 };
+    frame(view, bounds, free_input, Event::Press);
+    frame(view, bounds, free_input, Event::Release);
+    auto& quantity = view.editor->quantity;
+    assert(g_ctx.focused_input_id == quantity.id && quantity.value() == 300);
+    quantity.sel_anchor = 0;
+    quantity.cursor = 3;
+    paste = "1.5";
+    frame(view, bounds, {}, Event::None);
+    assert(!view.editor->is_dirty());
+    paste = "0";
+    frame(view, bounds, {}, Event::None);
+    paste = nullptr;
+    assert(controls.size() == 10 && !view.editor->apply.options.disabled && quantity.value() == 0);
+    frame(view, bounds, {}, Event::None);
+    assert(view.editor->allocated.content == "25" && view.editor->total.content == "25");
+    assert(card.record.free_qty == 300);
+    frame(view, bounds, {}, Event::Escape);
+    settle();
+    assert(view.editor->discard.modal.open);
+    const Vector2 discard{ controls.back().x + 8, controls.back().y + 8 };
+    frame(view, bounds, discard, Event::Press);
+    frame(view, bounds, discard, Event::Release);
+    settle();
+    settle();
+    assert(!view.editor && card.record.free_qty == 300);
+
+    view.handle_menu_action(card.record, "modify");
+    settle();
+    view.editor->quantity.clear();
+    frame(view, bounds, {}, Event::None);
+    assert(controls.size() == 10 && view.editor->apply.options.disabled);
+    view.editor->quantity.content = "0";
     view.editor->weight.clear();
     frame(view, bounds, {}, Event::None);
-    assert(controls.size() == 7 && view.editor->apply.options.disabled);
+    assert(controls.size() == 10 && view.editor->apply.options.disabled);
     view.editor->weight.content = "10,5";
     frame(view, bounds, {}, Event::None);
     assert(!view.editor->apply.options.disabled);
@@ -325,7 +367,7 @@ static void test_inventory() {
     frame(view, bounds, apply, Event::Press);
     frame(view, bounds, apply, Event::Release);
     settle();
-    assert(!view.editor && card.record.weight_g == 10.5 && card.record.free_qty == 300 && card.record.allocated_qty == 25);
+    assert(!view.editor && card.record.weight_g == 10.5 && card.record.free_qty == 0 && card.record.allocated_qty == 25);
 }
 
 static void test_new_article() {
@@ -464,10 +506,14 @@ static void test_order_article_border() {
 static void test_grid_selection() {
     using namespace demo;
     int clicks = 0, right_clicks = 0;
-    Card first(Spacer(60, 60), { .on_click = [&] { ++clicks; }, .on_right_click = [&] { ++right_clicks; } });
+    Card first(Spacer(60, 60), { .on_click = [&] { ++clicks; } });
     OrderArticle line{ { .number = "B", .free_qty = 1 }, 2, true };
     Grid grid({ .columns = 2, .virtualize_rows = true }, first, OrderArticleCard(line));
     auto& second = dynamic_cast<Card&>(*grid.children.back());
+    first.on_right_click_cb = [&] {
+        assert(!grid.selected_count() || grid.is_selected(first));
+        ++right_clicks;
+    };
     const Rectangle bounds{ 0, 0, 320, 180 };
     auto click = [&](Vector2 p, bool ctrl = false) {
         ctrl_held = ctrl;
@@ -487,7 +533,10 @@ static void test_grid_selection() {
     assert(grid.is_selected(second) && second.draw_border.r == 10 && second.draw_border.b == 30);
     frame(grid, bounds, a, Event::RightPress);
     frame(grid, bounds, a, Event::RightRelease);
-    assert(right_clicks == 0 && grid.take_context_cards().empty());
+    assert(right_clicks == 1 && !grid.selected_count());
+    assert(grid.take_context_cards() == std::vector<Card*>{ &first });
+    assert(grid.take_context_cards().empty());
+    click(b);
     // Plain left click resets the selection to the clicked card.
     click(a);
     assert(clicks == 2 && grid.selected_count() == 1 && grid.is_selected(first) && !first.selection);
@@ -501,7 +550,7 @@ static void test_grid_selection() {
     assert(grid.selected_count() == 2 && (grid.selected_cards() == std::vector<Card*>{ &first, &second }));
     frame(grid, bounds, a, Event::RightPress);
     frame(grid, bounds, a, Event::RightRelease);
-    assert(right_clicks == 1 && grid.take_context_cards() == grid.selected_cards());
+    assert(right_clicks == 2 && grid.take_context_cards() == grid.selected_cards());
     assert(grid.take_context_cards().empty());
     frame(grid, bounds, a, Event::Press);
     frame(grid, bounds, b, Event::Release);
@@ -791,12 +840,15 @@ static void test_order_article_actions() {
     assert(dot_count == 1);
     assert(nested_cards.front().y - first_card_y < 0.01f && first_card_y - nested_cards.front().y < 0.01f);
     check_counter("1 selected");
-    click(nested_cards[0], true);
-    assert(!editor.article_menu.is_open() && grid.selected_count() == 1);
+    choose(open(0), 10);
+    assert(clipboard == "5 x B" && !grid.selected_count());
+    click(nested_cards[1]);
     click(nested_cards[0], false, true);
     check_counter("2 selected");
-    click(nested_cards[2], true);
-    assert(!editor.article_menu.is_open());
+    choose(open(2), 10);
+    assert(clipboard == "4 x D" && !grid.selected_count());
+    click(nested_cards[1]);
+    click(nested_cards[0], false, true);
     assert(grid.selected_count() == 2 && !editor.is_dirty());
     auto multi = open(0);
     assert(multi.height == single.height + 10); // Header and divider replace Modify.
@@ -844,11 +896,13 @@ static void test_order_article_actions() {
     choose(open(0), 41); // Modify the single selected inventory article.
     assert(editor.article_editor && editor.article_editor->record.number == "B");
     editor.article_editor->name.content = "Blue pen";
+    editor.article_editor->quantity.content = "8";
     settle();
     click(controls.back());
     settle();
     assert(inventory.rows.back().record.name == "Blue pen" && inventory.dirty);
     assert(editor.articles.at("B").article.name == "Blue pen" && !editor.is_dirty());
+    assert(editor.articles.at("B").article.free_qty == 8 && inventory.rows.back().record.free_qty == 8);
     assert(!editor.article_editor && editor.modal.open && grid.selected_count() == 1);
     click(nested_cards[1], false, true);
     choose(open(0), 113); // Multi-select Remove removes both B (including repeat) and A.
@@ -884,6 +938,7 @@ static void test_order_article_actions() {
     choose(open(0), 82);
     auto& mixed = view.editor->picker->selected;
     assert(mixed.size() == 3 && mixed[2]->article.free_qty == 0 && mixed[2]->value() == 4);
+    assert(mixed[0]->in_inventory && !mixed[2]->in_inventory);
     mixed[0]->content = "2";
     mixed[1]->content = "4";
     click(controls.back());
@@ -892,7 +947,7 @@ static void test_order_article_actions() {
     click(controls.back());
     settle();
     assert(!view.editor && order.formatted_items() == "2 x B\n1 x A\n4 x D\n3 x A");
-    assert(inventory.rows.front().record.free_qty == 4 && inventory.rows.back().record.free_qty == 9);
+    assert(inventory.rows.front().record.free_qty == 4 && inventory.rows.back().record.free_qty == 8);
 
     Order empty_order;
     OrderEditor empty_editor(empty_order);
@@ -1111,16 +1166,42 @@ static void test_orders() {
         assert(clipboard == expected);
         y += 31;
     }
+    auto settle = [&] { for (int i = 0; i < 10; ++i) frame(view, bounds, {}, Event::None); };
+    auto click = [&](Rectangle r) {
+        Vector2 p{ r.x + 8, r.y + 8 };
+        frame(view, bounds, p, Event::Press);
+        frame(view, bounds, p, Event::Release);
+    };
+    auto request = [&](const char* label, const char* message) {
+        open();
+        const auto action = choose(71);
+        assert(action && action->label.text() == label);
+        view.handle_menu_action(order, action->key);
+        settle();
+        assert(view.confirmation.modal.open && view.confirmation.message == message);
+        assert(view.confirmation.cancel.label.text() == "Cancel" && view.confirmation.yes.label.text() == "Confirm");
+        assert(controls.size() == 2);
+    };
+    request("Allocate", "Allocate order #ORD-5?");
+    assert(!order.activated_at && view.refresh().inactive_count == 1);
+    click(controls.front());
+    settle();
+    assert(!view.pending_status && !order.activated_at && order.status == OrderStatus::Inactive);
+    request("Allocate", "Allocate order #ORD-5?");
+    click(controls.back());
+    settle();
+    assert(view.refresh().allocated_count == 1 && order.activated_at);
+    const auto activated = order.activated_at;
+    request("Deallocate", "Deallocate order #ORD-5?");
+    frame(view, bounds, {}, Event::Escape);
+    settle();
+    assert(!view.pending_status && order.activated_at == activated && order.status == OrderStatus::Allocated);
+    request("Deallocate", "Deallocate order #ORD-5?");
+    click(controls.back());
+    settle();
+    assert(view.refresh().inactive_count == 1 && !order.activated_at);
     open();
-    auto action = choose(71);
-    assert(action && action->label.text() == "Mark as Allocated");
-    view.handle_menu_action(order, action->key);
-    assert(view.refresh().allocated_count == 1);
-    open();
-    action = choose(71);
-    assert(action && action->label.text() == "Mark as Inactive");
-    open();
-    action = choose(102);
+    auto action = choose(102);
     assert(action && action->key == "modify");
     view.handle_menu_action(order, action->key);
     frame(view, { 0, 0, 1100, 760 }, {}, Event::None);
@@ -1135,31 +1216,34 @@ static void test_orders() {
     frame(view, { 0, 0, 420, 740 }, {}, Event::None);
     assert(controls.size() == 8 && nested_cards.size() == 2);
     assert(nested_cards[0].y > controls[5].y + controls[5].height && nested_cards[1].y > nested_cards[0].y);
-    auto settle = [&] { for (int i = 0; i < 10; ++i) frame(view, bounds, {}, Event::None); };
-    auto click = [&](Rectangle r) {
-        Vector2 p{ r.x + 8, r.y + 8 };
-        frame(view, bounds, p, Event::Press);
-        frame(view, bounds, p, Event::Release);
-    };
     settle();
     assert(controls.size() == 8 && !view.editor->is_dirty() && nested_cards.size() == 2);
     assert(nested_cards[0].x > controls[0].x + controls[0].width && nested_cards[1].y > nested_cards[0].y);
     assert(view.editor->activated_at.unit.text().empty());
+    click(controls[0]);
+    assert(g_ctx.deferred_overlays.empty() && view.editor->status.selected_index() == 0);
     click(controls[2]);
-    assert(view.editor->activated_at.unit.text() == "UTC");
-    assert(view.editor->activated_at.options.hint == DateTimeFormat::default_pattern);
+    assert(!g_ctx.focused_input_id && view.editor->activated_at.unit.text().empty());
+    assert(view.editor->activated_at.options.hint == Order::not_activated);
     paste = "2026-05-02 12:45";
     frame(view, bounds, {}, Event::None);
     paste = nullptr;
-    assert(controls.size() == 9 && view.editor->is_dirty() && !order.activated_at);
-    view.editor->status.select(0);
+    assert(controls.size() == 8 && !view.editor->is_dirty() && view.editor->activated_at.content.empty());
+    view.editor->recipient_name.content = "Alex Brown";
+    settle();
+    assert(controls.size() == 9 && view.editor->is_dirty());
     click(controls.back());
     settle();
-    assert(!view.editor && order.formatted_activated_at() == "2026-05-02 12:45");
+    assert(!view.editor && order.recipient_name == "Alex Brown" && !order.activated_at);
     assert(view.refresh().inactive_count == 1 && view.refresh().allocated_count == 0);
+    view.handle_menu_action(order, "status");
+    settle();
+    click(controls.back());
+    settle();
     view.handle_menu_action(order, "modify");
     settle();
-    view.editor->activated_at.clear();
+    assert(view.editor->activated_at.unit.text() == "UTC" && view.editor->activated_at.value() == order.activated_at);
+    view.editor->recipient_name.content = "Discard me";
     frame(view, bounds, {}, Event::Escape);
     assert(view.editor->discard.modal.open && order.activated_at);
     assert(view.editor->discard.message == "Your changes to this order will be lost.");
@@ -1379,6 +1463,19 @@ static void test_unit_box_validation() {
     kg.content = "4";
     frame(kg, bounds, {}, Event::None);
     assert(!red());
+    frame(kg, bounds, inside, Event::Press);
+    assert(kg.dragging && g_ctx.focused_input_id == kg.id);
+    kg.options.disabled = true;
+    const auto alpha = g_ctx.content_alpha;
+    paste = "8";
+    frame(kg, bounds, inside, Event::Held);
+    paste = nullptr;
+    assert(kg.content == "4" && !kg.dragging && !g_ctx.focused_input_id && !g_ctx.active_item_id);
+    assert(g_ctx.input_order.empty() && g_ctx.content_alpha == alpha && !is_input_blocked());
+    frame(kg, bounds, inside, Event::Release);
+    kg.options.disabled = false;
+    frame(kg, bounds, {}, Event::None);
+    assert(g_ctx.input_order == std::vector<widget_id_t>{ kg.id });
     CurrencyBox amount;
     check_blur(amount);
     DateTimeBox date;
@@ -1421,6 +1518,10 @@ static void test_combo_box() {
     };
     assert(combo.selected_item()->text() == "Base");
     frame(combo, field, {}, Event::None); // Let the previous popup release its input block.
+    combo.options.disabled = true;
+    click({ 20, 20 });
+    assert(!g_ctx.popup_active_this_frame && !g_ctx.any_item_hovered && !selected);
+    combo.options.disabled = false;
     push_style_color(ColorSlot::FrameBg, { 0, 0, 0 });
     push_style_color(ColorSlot::FrameBgHovered, { 100, 0, 0 });
     frame(combo, field, { 20, 20 }, Event::None);
@@ -1459,13 +1560,16 @@ static void test_combo_box() {
 static void test_entity_multi_select() {
     using namespace demo;
     const Rectangle bounds{ 0, 0, 1000, 600 };
+    constexpr float copy_offset = 51; // Below the heading and separator.
+    constexpr float status1_offset = 92, status0_offset = 123;
     auto card_rects = [] {
         std::vector<Rectangle> result;
         for (const auto& r : controls) if (r.height > 40) result.push_back(r);
         return result;
     };
-    auto run_flow = [&](auto& view, const char* expected_copy, const char* expected_delete_msg,
-        float copy_offset, float status1_offset, float status0_offset, float delete_offset) {
+    auto run_flow = [&](auto& view, const char* expected_copy, const char* expected_delete_msg) {
+        constexpr bool has_status = HasStatus<decltype(view.rows.front().record)>;
+        constexpr float delete_offset = has_status ? 164 : 92;
         auto settle = [&] { for (int i = 0; i < 12; ++i) frame(view, bounds, {}, Event::None); };
         auto click = [&](Rectangle r, bool right = false, bool ctrl = false) {
             const Vector2 p{ r.x + 10, r.y + 10 };
@@ -1487,21 +1591,43 @@ static void test_entity_multi_select() {
         assert(view.cards.grid().selected_count() == 1);
         click(cards[1], false, true);
         assert(view.cards.grid().selected_count() == 2);
-        click(cards[2], true); // Unselected card right-click must be blocked.
-        assert(!view.context_menu->menu.is_open());
+        click(cards[2], true);
+        assert(view.context_menu->menu.is_open() && !view.cards.grid().selected_count());
+        assert(view.context_menu->target == &view.rows.back().record && view.context_menu->targets.empty());
+        settle();
+        frame(view, bounds, {}, Event::Escape);
+        settle();
+        click(cards[0]);
+        click(cards[1], false, true);
 
         auto menu = open_multi(cards[0]);
+        click(menu); // Clicking the heading leaves the menu open.
+        assert(view.context_menu->menu.is_open());
         click({ menu.x + 10, menu.y + copy_offset, 20, 20 });
         settle();
         assert(clipboard == expected_copy && view.cards.grid().selected_count() == 2);
 
-        if (status1_offset >= 0) {
+        if constexpr (has_status) {
             menu = open_multi(cards[1]);
             click({ menu.x + 10, menu.y + status1_offset, 20, 20 });
             settle();
+            if constexpr (std::is_same_v<decltype(view.rows.front().record), Order>) {
+                assert(view.confirmation.modal.open && view.refresh().allocated_count == 1);
+                click(controls[controls.size() - 2]);
+                settle();
+                assert(!view.pending_status && view.refresh().allocated_count == 1);
+            }
+            else assert(!view.confirmation.modal.open);
             menu = open_multi(cards[0]);
             click({ menu.x + 10, menu.y + status0_offset, 20, 20 });
             settle();
+            if constexpr (std::is_same_v<decltype(view.rows.front().record), Order>) {
+                assert(view.confirmation.modal.open && view.refresh().allocated_count == 1);
+                frame(view, bounds, {}, Event::Escape);
+                settle();
+                assert(!view.pending_status && view.refresh().allocated_count == 1);
+            }
+            else assert(!view.confirmation.modal.open);
         }
 
         menu = open_multi(cards[0]);
@@ -1523,7 +1649,7 @@ static void test_entity_multi_select() {
 
     OrdersView orders({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Allocated },
         { "ORD-3", OrderStatus::Inactive } });
-    run_flow(orders, "ORD-1,ORD-2", "Delete 2 orders?", 10, 51, 82, 123);
+    run_flow(orders, "ORD-1,ORD-2", "Delete 2 orders?");
     assert(orders.rows.front().record.number == "ORD-3");
 
     OrdersView orders_status({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Inactive } });
@@ -1537,24 +1663,30 @@ static void test_entity_multi_select() {
     auto oc = card_rects();
     click_orders(oc[0]);
     click_orders(oc[1], false, true);
-    click_orders(oc[0], true);
-    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
-    click_orders({ panel.x + 10, panel.y + 51, 20, 20 }); // Mark all as Allocated
-    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    auto confirm_all = [&](float offset, const char* message, int before) {
+        auto settle = [&] { for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None); };
+        click_orders(oc[0], true);
+        settle();
+        click_orders({ panel.x + 10, panel.y + offset, 20, 20 });
+        settle();
+        assert(orders_status.confirmation.modal.open && orders_status.confirmation.message == message);
+        assert(orders_status.refresh().allocated_count == before);
+        click_orders(controls.back());
+        settle();
+        assert(!orders_status.pending_status && orders_status.cards.grid().selected_count() == 2);
+    };
+    confirm_all(status1_offset, "Allocate all selected orders (2)?", 0);
     assert(orders_status.refresh().allocated_count == 2 && orders_status.refresh().inactive_count == 0);
-    click_orders(oc[0], true);
-    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
-    click_orders({ panel.x + 10, panel.y + 82, 20, 20 }); // Mark all as Inactive
-    for (int i = 0; i < 12; ++i) frame(orders_status, bounds, {}, Event::None);
+    confirm_all(status0_offset, "Deallocate all selected orders (2)?", 2);
     assert(orders_status.refresh().inactive_count == 2 && orders_status.refresh().allocated_count == 0);
 
     InvoicesView invoices({ { "INV-1", "A", 10, InvoiceStatus::Unpaid },
         { "INV-2", "B", 20, InvoiceStatus::Paid }, { "INV-3", "C", 30, InvoiceStatus::Unpaid } });
-    run_flow(invoices, "INV-1,INV-2", "Delete 2 invoices?", 10, 51, 82, 123);
+    run_flow(invoices, "INV-1,INV-2", "Delete 2 invoices?");
     assert(invoices.rows.front().record.number == "INV-3");
 
     InventoryView inventory({ { "A1", "Pen" }, { "A2", "Tray" }, { "A3", "Lamp" } });
-    run_flow(inventory, "A1,A2", "Delete 2 articles?", 10, -1, -1, 51);
+    run_flow(inventory, "A1,A2", "Delete 2 articles?");
     assert(inventory.rows.front().record.number == "A3");
 }
 

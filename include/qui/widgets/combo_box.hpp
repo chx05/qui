@@ -23,18 +23,21 @@ namespace qui {
         std::size_t selected = 0;
         float width = 0.0f;
         std::function<void(std::size_t)> on_select;
+        bool disabled = false;
     };
 
     struct ComboBox : Component {
+        ComboBoxOptions options;
+
         explicit ComboBox(std::vector<Label> items, ComboBoxOptions opts = {})
-            : items(std::move(items)), options(std::move(opts)) {
+            : options(std::move(opts)), items(std::move(items)) {
             if (options.selected >= this->items.size()) options.selected = 0;
             for (std::size_t i = 0; i < this->items.size(); ++i)
                 menu.add(this->items[i], std::to_string(i));
         }
 
         std::size_t selected_index() const { return options.selected; }
-        const Label* selected_item() const { return items.empty() ? nullptr : &items[options.selected]; }
+        const Label* selected_item() const { return options.selected < items.size() ? &items[options.selected] : nullptr; }
 
         void select(std::size_t index) {
             if (index >= items.size() || index == options.selected) return;
@@ -58,6 +61,8 @@ namespace qui {
         }
 
         void render(Rectangle bounds) override {
+            detail::ScopedDisabledInput disabled(id, options.disabled);
+            if (options.disabled) menu.close();
             bool hovered = false, held = false;
             if (!items.empty() && item_behavior(id, is_rect_hovered(bounds), &hovered, &held))
                 menu.open_below(bounds);
@@ -90,7 +95,6 @@ namespace qui {
 
     private:
         std::vector<Label> items;
-        ComboBoxOptions options;
         ContextMenu menu;
         float hover_anim = 0.0f;
         float active_anim = 0.0f;

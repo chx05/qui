@@ -30,6 +30,22 @@ namespace qui {
                 g_ctx.bypass_popup_block = prev_bypass;
             }
         };
+
+        struct ScopedDisabledInput {
+            ScopedInputBlock block;
+            float alpha = g_ctx.content_alpha;
+
+            ScopedDisabledInput(widget_id_t id, bool disabled) : block(disabled) {
+                if (!disabled) return;
+                g_ctx.content_alpha *= 0.5f;
+                if (g_ctx.focused_input_id == id) g_ctx.focused_input_id = 0;
+                if (g_ctx.active_item_id == id) g_ctx.active_item_id = 0;
+            }
+
+            ~ScopedDisabledInput() {
+                if (block.active) g_ctx.content_alpha = alpha;
+            }
+        };
     }
 
     inline bool is_rect_hovered(Rectangle r) {

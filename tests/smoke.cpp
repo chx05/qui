@@ -65,6 +65,22 @@ static void check_backend() {
     assert(g_bk.instances.size() == 6);
     begin_ui_frame();
     assert(g_bk.instances.empty() && g_bk.batches.empty());
+
+    // A wider menu moves only the count, keeping the title at the left inset.
+    const auto previous_font = g_ctx.fonts.regular;
+    g_ctx.fonts.regular = &font;
+    const auto menu = ContextMenu::for_selection(12345);
+    const auto& heading = dynamic_cast<const ContextMenuHeading&>(*menu.entries.front());
+    assert(heading.trailing && heading.trailing->text() == "12345");
+    const float width = heading.measure().width;
+    assert(width > heading.value.label.measure().width + heading.trailing->measure().width + 20);
+    heading.draw({ 0, 0, width, 32 }, false, 1, 1);
+    const auto left = g_bk.instances.front().bounds[0], right = g_bk.instances.back().bounds[0];
+    begin_ui_frame();
+    heading.draw({ 0, 0, width + 60, 32 }, false, 1, 1);
+    assert(g_bk.instances.front().bounds[0] == left && g_bk.instances.back().bounds[0] == right + 60);
+    assert(g_bk.instances.front().fill == g_bk.instances.back().fill);
+    g_ctx.fonts.regular = previous_font;
     detail::g_bk = {};
 }
 
@@ -347,10 +363,38 @@ static void check_inventory() {
 
     view.handle_menu_action(article, "modify");
     auto& editor = *view.editor;
-    auto form = editor.fields();
-    assert(!editor.is_dirty() && editor.is_valid() && form.children.size() == 6);
-    const auto& stock = dynamic_cast<VerticalList&>(*form.children.back());
-    check_quantity_pair(dynamic_cast<HorizontalList&>(*stock.children.back()), "1", "+", "37");
+    auto check_stock = [&](const char* total) {
+        const auto form = editor.fields();
+        assert(form.children.size() == 6);
+        const auto& stock = dynamic_cast<HorizontalList&>(*form.children.back());
+        assert(stock.children.size() == 3);
+        auto column = [&](std::size_t index, Lucide icon, const char* label) {
+            const auto& field = dynamic_cast<VerticalList&>(*stock.children[index]);
+            assert(field.expands_x() && field.options.align == Align::Stretch && field.children.size() == 2);
+            const auto& heading = dynamic_cast<IconedText&>(*field.children[0]);
+            assert(heading.icon == to_icon_codepoint(icon) && heading.content == label);
+            auto& box = dynamic_cast<UnitBox&>(*field.children[1]);
+            assert(box.unit.text() == "pcs" && box.options.disabled == (index != 0));
+            return &box;
+        };
+        assert(column(0, Lucide::boxes, "Free") == &editor.quantity);
+        assert(column(1, Lucide::lock_keyhole, "Allocated")->content == "37");
+        assert(column(2, Lucide::sigma, "Total")->content == total);
+    };
+    assert(!editor.is_dirty() && editor.is_valid() && editor.quantity.unit.text() == "pcs");
+    check_stock("38");
+    for (auto invalid : { "", "-1", "1.5", "4294967296" }) {
+        editor.quantity.content = invalid;
+        assert(editor.is_dirty() && !editor.is_valid() && !editor.apply_changes());
+        check_stock("-");
+    }
+    editor.quantity.content = "4294967295";
+    check_stock("4294967332");
+    editor.quantity.content = "0";
+    assert(editor.is_dirty() && editor.is_valid() && article.free_qty == 1);
+    check_stock("37");
+    editor.quantity.content = "1";
+    assert(!editor.is_dirty());
     assert(editor.height.unit.text() == "mm" && editor.weight.unit.text() == "gr");
     assert(MeasurementBox("mm", 0.00001).value() == 0.00001);
     editor.name.content = "  ";
@@ -394,13 +438,21 @@ static void check_order_articles() {
     };
     check(0, "B", "Pen", "5", "325");
     check(1, "A", "Tray", "1", "0");
-    check(2, "D", "Not in inventory", "4", "0");
+    check(2, "D", "Not in inventory", "4", "-");
     assert(!view.editor->is_dirty() && order.items.size() == 4);
     inventory.delete_record(inventory.rows.front().record);
     view.handle_menu_action(order, "modify");
-    check(1, "A", "Not in inventory", "1", "0");
+    check(1, "A", "Not in inventory", "1", "-");
     Order empty;
     assert(OrderEditor(empty, &inventory).article_grid.grid().children.empty());
+}
+
+static void confirm_order_status(demo::OrdersView& view) {
+    assert(view.pending_status && view.confirmation.modal.open && !view.dirty);
+    view.confirmation.confirmed = true;
+    view.confirmation.modal.close();
+    view.render_dialogs({ 0, 0, 640, 480 });
+    assert(!view.pending_status && !view.confirmation.modal.open);
 }
 
 static void check_orders() {
@@ -435,9 +487,13 @@ static void check_orders() {
     const auto details = detailed.details();
     assert(details.children.size() == 5 && &detailed.order == &order);
     assert(dynamic_cast<IconedText&>(*details.children.back()).content == Order::not_activated);
+    const auto before = floor<seconds>(system_clock::now());
     view.handle_menu_action(order, "status");
+    assert(!order.activated_at && view.refresh().inactive_count == 1);
+    confirm_order_status(view);
     assert(view.refresh().inactive_count == 0 && view.cards.grid().children.empty());
-    assert(order.status == OrderStatus::Allocated && !order.activated_at);
+    const auto activation = order.activated_at;
+    assert(order.status == OrderStatus::Allocated && activation && *activation >= before && *activation <= system_clock::now());
     view.search.clear();
     view.search.update(1, true);
     assert(view.refresh().allocated_count == 2);
@@ -445,25 +501,28 @@ static void check_orders() {
     view.handle_menu_action(order, "modify");
     auto& editor = *view.editor;
     assert(!editor.is_dirty() && editor.is_valid() && editor.order_fields().children.size() == 6);
-    assert(editor.activated_at.allow_empty && editor.activated_at.options.hint == Order::not_activated);
+    assert(editor.status.options.disabled && editor.activated_at.options.disabled);
+    assert(editor.activated_at.value() == activation);
+    editor.status.select(0);
     editor.activated_at.content = "2026-";
-    assert(editor.is_dirty() && !editor.is_valid() && !editor.apply_changes());
+    assert(!editor.is_dirty() && editor.is_valid() && !editor.apply_changes());
     editor.recipient_address.content = "Via Dante 7";
     editor.recipient_email.content = "clara@example.com";
     editor.recipient_name.content = "Clara";
-    editor.activated_at.content = "2026-05-12 22:54";
     editor.received_at.clear();
-    assert(!editor.apply_changes() && order.recipient_name == "Alex" && !order.activated_at);
+    assert(!editor.apply_changes() && order.recipient_name == "Alex" && order.activated_at == activation);
     editor.received_at.set_value(received);
     assert(editor.apply_changes() && !editor.is_dirty());
-    assert(order.received_at == received && matches_order(order, "22:54"));
+    assert(order.received_at == received && matches_order(order, order.formatted_activated_at()));
+    assert(order.activated_at == activation && order.status == OrderStatus::Allocated);
     assert(order.recipient_name == "Clara" && order.recipient_address == "Via Dante 7");
     assert(order.recipient_email == "clara@example.com" && order.number == first.number);
     assert(order.formatted_items() == first.formatted_items());
-    editor.activated_at.clear();
-    editor.status.select(0);
-    assert(editor.apply_changes() && !order.activated_at && order.status == OrderStatus::Inactive);
-    view.invalidate_records();
+    view.editor.reset();
+    view.handle_menu_action(order, "status");
+    assert(order.activated_at == activation);
+    confirm_order_status(view);
+    assert(!order.activated_at && order.status == OrderStatus::Inactive);
     assert(view.refresh().inactive_count == 1 && view.refresh().allocated_count == 1);
     view.handle_menu_action(order, "delete");
     assert(view.pending_delete == &order && view.confirmation.message == "Delete order #ORD-42?");
@@ -479,9 +538,17 @@ static void check_entity_multi_select() {
         assert(badge.label.text() == expected);
         assert(badge.options.profile == Profile::TextDisabled && badge.options.dot);
     };
+    assert(ContextMenu::for_selection(0).empty());
+    assert(ContextMenu::for_selection(1).empty());
     auto check_menu = [](const ContextMenu& menu, std::initializer_list<const char*> expected) {
-        assert(menu.entries.size() == expected.size());
-        std::size_t i = 0;
+        assert(menu.entries.size() == expected.size() + 2);
+        const auto& heading = dynamic_cast<const ContextMenuHeading&>(*menu.entries[0]);
+        assert(heading.value.label.text() == "Multi selection" && !heading.interactive());
+        assert(std::get<Text>(heading.value.label.value).options.profile == Profile::TextDisabled);
+        assert(heading.trailing && heading.trailing->text() == "2");
+        assert(std::get<Text>(heading.trailing->value).options.profile == Profile::TextDisabled);
+        assert(dynamic_cast<const ContextMenuSeparator*>(menu.entries[1].get()));
+        std::size_t i = 2;
         for (const char* label : expected) {
             const auto& entry = *menu.entries[i++];
             if (!label) assert(dynamic_cast<const ContextMenuSeparator*>(&entry));
@@ -492,8 +559,9 @@ static void check_entity_multi_select() {
         }
     };
 
-    OrdersView orders({ { "ORD-1", OrderStatus::Inactive }, { "ORD-2", OrderStatus::Allocated },
-        { "ORD-3", OrderStatus::Inactive } });
+    const std::chrono::sys_seconds previous{ std::chrono::seconds{12345} };
+    OrdersView orders({ { "ORD-1", OrderStatus::Inactive, {}, previous },
+        { "ORD-2", OrderStatus::Allocated, {}, previous }, { "ORD-3", OrderStatus::Inactive } });
     const auto order_row = orders.refresh().controls(orders.masks, 900, 2);
     const auto& order_list = dynamic_cast<const HorizontalList&>(*order_row);
     assert(order_list.children.size() == 4);
@@ -502,14 +570,29 @@ static void check_entity_multi_select() {
     check_badge(dynamic_cast<const Badge&>(*order_list.children[3]), "2 selected");
     assert(orders.cards.grid().options.selectable);
     std::vector<Order*> order_targets = { &orders.rows.front().record, &std::next(orders.rows.begin())->record };
+    assert(!order_targets[0]->activated_at && order_targets[1]->activated_at == previous);
     orders.context_menu->show_multi(order_targets);
-    check_menu(orders.context_menu->menu,
-        { "Copy", nullptr, "Mark all as Allocated", "Mark all as Inactive", nullptr, "Delete" });
+    check_menu(orders.context_menu->menu, { "Copy", nullptr, "Allocate all", "Deallocate all", nullptr, "Delete" });
     orders.handle_multi_menu_action(order_targets, "status:1");
+    assert(!order_targets[0]->activated_at && order_targets[1]->activated_at == previous);
+    confirm_order_status(orders);
     assert(orders.refresh().allocated_count == 2 && orders.refresh().inactive_count == 1);
+    assert(order_targets[0]->activated_at && order_targets[1]->activated_at == previous);
+    orders.context_menu->show_multi(order_targets);
+    check_menu(orders.context_menu->menu, { "Copy", nullptr, "Allocate all", "Deallocate all", nullptr, "Delete" });
+    orders.handle_multi_menu_action(order_targets, "status:1");
+    confirm_order_status(orders);
+    assert(!orders.dirty && order_targets[1]->activated_at == previous);
     orders.handle_multi_menu_action(order_targets, "status:0");
+    confirm_order_status(orders);
     assert(orders.refresh().inactive_count == 3 && orders.refresh().allocated_count == 0);
+    assert(!order_targets[0]->activated_at && !order_targets[1]->activated_at);
+    orders.handle_multi_menu_action(order_targets, "status:0");
+    confirm_order_status(orders);
+    assert(!orders.dirty);
+    orders.handle_multi_menu_action(order_targets, "status:1");
     orders.delete_records(order_targets);
+    assert(!orders.pending_status && !orders.confirmation.modal.open);
     assert(orders.rows.size() == 1 && orders.rows.front().record.number == "ORD-3");
 
     InvoicesView invoices({ { "INV-1", "A", 10, InvoiceStatus::Unpaid },

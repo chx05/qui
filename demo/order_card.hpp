@@ -41,13 +41,21 @@ struct Order {
     static constexpr auto plural = "orders";
     static constexpr auto not_activated = "Not activated";
     static constexpr StatusOption statuses[] = {
-        { "Inactive", Profile::Warning }, { "Allocated", Profile::Success }
+        { "Inactive", Profile::Warning, "Deallocate", true },
+        { "Allocated", Profile::Success, "Allocate", true }
     };
 
     StatusOption status_info() const { return statuses[static_cast<std::size_t>(status)]; }
     const char* status_label() const { return status_info().label; }
     OrderStatus next_status() const {
         return status == OrderStatus::Inactive ? OrderStatus::Allocated : OrderStatus::Inactive;
+    }
+
+    void set_status(OrderStatus next) {
+        if (next == OrderStatus::Inactive) activated_at.reset();
+        else if (status != next || !activated_at)
+            activated_at = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        status = next;
     }
 
     std::string formatted_number() const { return format_code(number); }

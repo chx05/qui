@@ -83,15 +83,17 @@ struct EntityEditor {
 
     bool is_dirty() const {
         if constexpr (HasStatus<Record>) {
-            if (status.selected_index() != static_cast<std::size_t>(record.status)) return true;
+            if (!status.options.disabled && status.selected_index() != static_cast<std::size_t>(record.status)) return true;
         }
         return fields_changed();
     }
 
     bool apply_changes() {
         if ((!draft && !is_dirty()) || !is_valid()) return false;
-        if constexpr (HasStatus<Record>)
-            record.status = static_cast<decltype(record.status)>(status.selected_index());
+        if constexpr (HasStatus<Record>) {
+            if (!status.options.disabled)
+                record.status = static_cast<decltype(record.status)>(status.selected_index());
+        }
         save_fields();
         return true;
     }

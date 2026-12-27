@@ -40,8 +40,9 @@ struct OrderArticleCard : ArticleCard {
     }
 
     Child footer() const override {
+        const auto free_qty = line.in_inventory ? std::optional{ record.free_qty } : std::nullopt;
         return make_child(Aligned({ .align = Align::End },
-            quantity_pair(line.requested, "/", line.in_inventory ? record.free_qty : 0u)));
+            quantity_pair(line.requested, "/", free_qty)));
     }
 };
 
@@ -59,7 +60,7 @@ struct OrderEditor : EntityEditor<Order> {
     std::unordered_set<std::string> removed_codes;
     std::vector<OrderItem> added_items;
     std::unordered_map<std::string, std::uint64_t> original_quantities;
-    Button add{ IconedText(Lucide::plus, "Add"), { .width = 70.0f, .profile = Profile::Primary } };
+    Button add{ IconedText(Lucide::plus, "Add"), { .width = 80.0f, .profile = Profile::Primary } };
     std::optional<OrderArticlePicker> picker;
     std::optional<ArticleEditor> article_editor;
     TabsList compact_fields{ { .initial_tabs = { "Order", "Recipient" }, .context_menu = {},
@@ -72,6 +73,8 @@ struct OrderEditor : EntityEditor<Order> {
         activated_at(value.activated_at, true, Order::not_activated) {
         modal.width = 920.0f;
         modal.scroll.options.scrollable = false;
+        status.options.disabled = true;
+        activated_at.options.disabled = true;
         add.options.disabled = !inventory;
         recipient_address.content = value.recipient_address;
         recipient_email.content = value.recipient_email;
@@ -102,11 +105,7 @@ struct OrderEditor : EntityEditor<Order> {
         article_targets.clear();
         for (auto* card : cards)
             article_targets.push_back(static_cast<OrderArticleCard&>(*card).record.number);
-        article_menu = {};
-        if (cards.size() > 1) {
-            article_menu.add(ContextMenuHeading(Text("Multi selection", { .profile = Profile::TextDisabled })));
-            article_menu.add(ContextMenuSeparator{});
-        }
+        article_menu = ContextMenu::for_selection(cards.size());
         article_menu.add(IconedText(Lucide::copy, "Copy"), "copy");
         if (cards.size() == 1) {
             if (articles.at(article_targets.front()).in_inventory)
@@ -211,7 +210,7 @@ struct OrderEditor : EntityEditor<Order> {
         return VerticalList({ .gap = 12.0f, .align = Align::Stretch },
             field(Lucide::badge_check, "Status", status),
             field(Lucide::inbox, "Received at", received_at),
-            field(Lucide::calendar_check, "Activated at (optional)", activated_at),
+            field(Lucide::calendar_check, "Activated at", activated_at),
             field(Lucide::map_pin, "Recipient address", recipient_address),
             field(Lucide::mail, "Recipient email", recipient_email),
             field(Lucide::user_round, "Recipient name", recipient_name));
@@ -340,13 +339,12 @@ struct OrderEditor : EntityEditor<Order> {
     bool fields_changed() const override {
         return !removed_codes.empty() || !added_items.empty() || !original_quantities.empty()
             || received_at.value() != order.received_at
-            || (order.activated_at ? activated_at.value() != order.activated_at : !activated_at.content.empty())
             || recipient_address.content != order.recipient_address
             || recipient_email.content != order.recipient_email
             || recipient_name.content != order.recipient_name;
     }
 
-    bool is_valid() const override { return received_at.is_valid() && activated_at.is_valid(); }
+    bool is_valid() const override { return received_at.is_valid(); }
 
     void save_fields() override {
         if (!removed_codes.empty()) {
@@ -373,7 +371,6 @@ struct OrderEditor : EntityEditor<Order> {
             original_quantities.clear();
         }
         order.received_at = *received_at.value();
-        order.activated_at = activated_at.value();
         order.recipient_address = recipient_address.content;
         order.recipient_email = recipient_email.content;
         order.recipient_name = recipient_name.content;

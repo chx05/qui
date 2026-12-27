@@ -35,8 +35,9 @@ namespace qui {
             else select_only(id);
         }
 
-        bool allows_context_menu(widget_id_t id) const {
-            return ids.empty() || ids.contains(id);
+        void right_click(widget_id_t id) {
+            if (!ids.contains(id)) ids.clear();
+            right_clicked = id;
         }
     };
 
@@ -221,8 +222,8 @@ namespace qui {
                 }
                 on_click();
             }
-            if (r_clicked && (!selection || selection->allows_context_menu(id))) {
-                if (selection) selection->right_clicked = id;
+            if (r_clicked) {
+                if (selection) selection->right_click(id);
                 on_right_click();
             }
         }

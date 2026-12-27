@@ -38,6 +38,7 @@ namespace qui {
     };
 
     struct ContextMenuItem : ContextMenuEntry {
+        static constexpr float padding_x = 10.0f;
         ContextMenuSelection value;
 
         explicit ContextMenuItem(Label label, std::string key = {})
@@ -50,7 +51,7 @@ namespace qui {
         LayoutSize measure() const override {
             const float s = g_ctx.dpi_scale;
             const LayoutSize size = value.label.measure();
-            return { size.width + 20.0f * s, std::max(28.0f * s, size.height + 8.0f * s) };
+            return { size.width + 2.0f * padding_x * s, std::max(28.0f * s, size.height + 8.0f * s) };
         }
 
         Rgba text_color(bool hovered) const {
@@ -68,8 +69,8 @@ namespace qui {
             const Rgba color = text_color(hovered);
             const float height = value.label.measure().height * scale;
             const Rectangle label_rect = {
-                bounds.x + 10.0f * s, bounds.y + (bounds.height - height) * 0.5f,
-                std::max(0.0f, bounds.width - 20.0f * s), height
+                bounds.x + padding_x * s, bounds.y + (bounds.height - height) * 0.5f,
+                std::max(0.0f, bounds.width - 2.0f * padding_x * s), height
             };
             value.label.render(label_rect, &color, alpha, TextSize::Regular, false, scale);
         }
@@ -78,7 +79,31 @@ namespace qui {
     };
 
     struct ContextMenuHeading : ContextMenuItem {
-        explicit ContextMenuHeading(Label label) : ContextMenuItem(std::move(label)) {}
+        std::optional<Label> trailing;
+
+        explicit ContextMenuHeading(Label label, std::optional<Label> right = {})
+            : ContextMenuItem(std::move(label)), trailing(std::move(right)) {}
+
+        LayoutSize measure() const override {
+            auto size = ContextMenuItem::measure();
+            if (trailing) {
+                const auto right = trailing->measure();
+                size.width += 12.0f * g_ctx.dpi_scale + right.width;
+                size.height = std::max(size.height, right.height + 8.0f * g_ctx.dpi_scale);
+            }
+            return size;
+        }
+
+        void draw(Rectangle bounds, bool, float alpha, float scale) const override {
+            ContextMenuItem::draw(bounds, false, alpha, scale);
+            if (!trailing) return;
+            const auto size = trailing->measure();
+            const float width = size.width * scale, height = size.height * scale;
+            trailing->render({ bounds.x + bounds.width - padding_x * g_ctx.dpi_scale * scale - width,
+                bounds.y + (bounds.height - height) * 0.5f, width, height },
+                nullptr, alpha, TextSize::Regular, false, scale);
+        }
+
         bool interactive() const override { return false; }
         std::optional<ContextMenuSelection> activate() const override { return std::nullopt; }
     };

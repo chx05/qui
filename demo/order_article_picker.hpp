@@ -61,9 +61,10 @@ struct OrderArticlePicker {
     struct RequestedQuantity : QuantityBox {
         const Article& article;
         std::uint64_t initial;
+        bool in_inventory;
 
-        explicit RequestedQuantity(const Article& article, std::uint64_t initial = 1)
-            : article(article), initial(initial) {
+        explicit RequestedQuantity(const Article& article, std::uint64_t initial = 1, bool in_inventory = true)
+            : article(article), initial(initial), in_inventory(in_inventory) {
             content = std::to_string(initial);
         }
 
@@ -101,7 +102,7 @@ struct OrderArticlePicker {
         : editing(true) {
         for (const auto& code : targets) {
             const auto& line = existing.at(code);
-            auto& input = drafts.try_emplace(&line.article, line.article, line.requested).first->second;
+            auto& input = drafts.try_emplace(&line.article, line.article, line.requested, line.in_inventory).first->second;
             selected.push_back(&input);
         }
         build_fields();
@@ -125,9 +126,10 @@ struct OrderArticlePicker {
         VerticalList fields({ .gap = 16.0f, .align = Align::Stretch, .padding_x = 6.0f });
         for (auto* input : selected) {
             const auto& article = input->article;
+            const auto stock = input->in_inventory ? std::format("{} free", article.free_qty) : "-";
             fields.add(VerticalList({ .gap = 6.0f, .align = Align::Stretch },
                 BoldText(article.name, { .size = TextSize::SuperRegular, .wrap = true }),
-                Text(std::format("{}   /   {} free", article.formatted_number(), article.free_qty),
+                Text(std::format("{}   /   {}", article.formatted_number(), stock),
                     { .profile = Profile::TextDisabled, .wrap = true }),
                 *input));
         }

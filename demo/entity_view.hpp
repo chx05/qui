@@ -120,6 +120,11 @@ struct EntityView : Component {
     ConfirmModal confirmation;
     Record* pending_delete = nullptr;
     std::vector<Record*> pending_deletes;
+    struct PendingStatus {
+        std::size_t index;
+        std::vector<Record*> targets;
+    };
+    std::optional<PendingStatus> pending_status;
 
     explicit EntityView(std::vector<Record> records = {}, Options opts = {})
         : options(std::move(opts)),
@@ -134,11 +139,16 @@ struct EntityView : Component {
     bool expands_x() const override { return true; }
     bool expands_y() const override { return true; }
 
-    void set_records(std::vector<Record> records) {
-        editor.reset();
+    void reset_confirmation() {
         confirmation = {};
         pending_delete = nullptr;
         pending_deletes.clear();
+        pending_status.reset();
+    }
+
+    void set_records(std::vector<Record> records) {
+        editor.reset();
+        reset_confirmation();
         *context_menu = {};
         cards.clear();
         rows.clear();
@@ -149,12 +159,13 @@ struct EntityView : Component {
     }
 
     void add_record(Record value) {
+        if constexpr (requires { value.set_status(value.status); }) value.set_status(value.status);
         rows.push_back({ std::move(value), {} });
         dirty = true;
     }
 
     void confirm_delete(Record& record) {
-        pending_deletes.clear();
+        reset_confirmation();
         pending_delete = &record;
         confirmation.show("Delete", std::format("Delete {} {}?", Record::noun, record.formatted_number()));
     }
@@ -165,7 +176,7 @@ struct EntityView : Component {
             confirm_delete(*records.front());
             return;
         }
-        pending_delete = nullptr;
+        reset_confirmation();
         pending_deletes = std::move(records);
         confirmation.show("Delete", std::format("Delete {} {}?", pending_deletes.size(), Record::plural));
     }
@@ -182,12 +193,15 @@ struct EntityView : Component {
     void delete_records_set(const std::unordered_set<const Record*>& doomed) {
         if (doomed.empty()) return;
         if (editor && doomed.contains(&editor->record)) editor.reset();
-        if (pending_delete && doomed.contains(pending_delete)) {
-            pending_delete = nullptr;
-            confirmation = {};
+        if (pending_status) {
+            // Never confirm a different set of orders than the one shown.
+            if (std::ranges::any_of(pending_status->targets, [&](Record* ptr) { return doomed.contains(ptr); }))
+                reset_confirmation();
         }
-        std::erase_if(pending_deletes, [&](Record* ptr) { return doomed.contains(ptr); });
-        if (pending_deletes.empty() && !pending_delete) confirmation = {};
+        else {
+            std::erase_if(pending_deletes, [&](Record* ptr) { return doomed.contains(ptr); });
+            if (pending_delete ? doomed.contains(pending_delete) : pending_deletes.empty()) reset_confirmation();
+        }
         if (context_menu->target && doomed.contains(context_menu->target)) *context_menu = {};
         for (Record* ptr : context_menu->targets) {
             if (doomed.contains(ptr)) { *context_menu = {}; break; }
@@ -198,12 +212,36 @@ struct EntityView : Component {
         }
     }
 
+    void change_status(Record& record, auto next) {
+        if (record.status == next) return;
+        if constexpr (requires { record.set_status(next); }) record.set_status(next);
+        else record.status = next;
+        dirty = true;
+    }
+
+    void request_status(const std::vector<Record*>& targets, auto next) {
+        if (targets.empty()) return;
+        const auto index = static_cast<std::size_t>(next);
+        const auto option = Record::statuses[index];
+        if (!option.confirm) {
+            for (Record* record : targets) change_status(*record, next);
+            return;
+        }
+
+        const bool multi = targets.size() > 1;
+        const auto action = option.action_label(multi);
+        reset_confirmation();
+        pending_status.emplace(index, targets);
+        confirmation.yes.options.profile = Profile::Primary;
+        confirmation.show(action, multi
+            ? std::format("{} selected {} ({})?", action, Record::plural, targets.size())
+            : std::format("{} {} {}?", action, Record::noun, targets.front()->formatted_number()));
+        *context_menu = {};
+    }
+
     void handle_menu_action(Record& record, std::string_view key) {
         if (key == "status") {
-            if constexpr (HasStatus<Record>) {
-                record.status = record.next_status();
-                dirty = true;
-            }
+            if constexpr (HasStatus<Record>) request_status({ &record }, record.next_status());
         }
         else if (key == "modify" || key == "delete") {
             *context_menu = {};
@@ -223,8 +261,7 @@ struct EntityView : Component {
             for (std::size_t i = 0; i < std::size(Record::statuses); ++i) {
                 if (key != "status:" + std::to_string(i)) continue;
                 const auto next = static_cast<decltype(targets.front()->status)>(i);
-                for (Record* record : targets) record->status = next;
-                dirty = true;
+                request_status(targets, next);
                 return;
             }
         }
@@ -322,22 +359,26 @@ struct EntityView : Component {
 
     void render_dialogs(Rectangle parent) {
         if (editor) {
-            if (editor->render_overlay(parent, !pending_delete && pending_deletes.empty())) {
+            if (editor->render_overlay(parent, !confirmation.modal.open)) {
                 if (editor->draft) add_record(editor->record);
                 else invalidate_records();
             }
             if (!editor->modal.open) editor.reset();
         }
-        if (pending_delete || !pending_deletes.empty()) {
-            if (confirmation.render_overlay(parent)) {
-                if (pending_delete) delete_record(*pending_delete);
-                else delete_records(std::exchange(pending_deletes, {}));
+        if (!confirmation.modal.open) return;
+        const bool confirmed = confirmation.render_overlay(parent);
+        if (confirmation.modal.open) return;
+        if (confirmed) {
+            if constexpr (HasStatus<Record>) {
+                if (pending_status) {
+                    const auto next = static_cast<decltype(Record::status)>(pending_status->index);
+                    for (Record* record : pending_status->targets) change_status(*record, next);
+                }
             }
-            else if (!confirmation.modal.open) {
-                pending_delete = nullptr;
-                pending_deletes.clear();
-            }
+            if (pending_delete) delete_record(*pending_delete);
+            else if (!pending_deletes.empty()) delete_records(std::exchange(pending_deletes, {}));
         }
+        reset_confirmation();
     }
 
     // Cards and open editors borrow records. Erasing one must keep all other addresses stable.
