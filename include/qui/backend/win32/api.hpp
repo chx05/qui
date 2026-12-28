@@ -14,8 +14,6 @@
 #include <dcomp.h>
 #include <wrl/client.h>
 #undef Rectangle
-#undef DrawText
-#undef DrawTextEx
 
 #ifdef _MSC_VER
 #pragma comment(lib, "user32.lib")
