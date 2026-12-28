@@ -1,7 +1,7 @@
 # Working on qui
 
 C++20 desktop UI library using Sokol. The public umbrella is `qui.hpp`. Compile `qui.cpp` once or define `QUI_IMPLEMENTATION` before the umbrella in one translation unit. The CMake target `qui` already compiles the implementation.
-Run the demo from the repository root or the directory containing `Regular.ttf`, `Bold.ttf` and `Lucide.ttf`. The Windows build uses MSVC v145, `qui.slnx` and the Windows SDK. No NuGet restore is needed. GPU selection follows the system. `qui.exe --benchmark` (CMake target `qui_demo`) times scrolling for 21, 1000 and 10000 invoices. Redirect stdout for GUI builds.
+Run the demo from the repository root or the directory containing `Regular.ttf`, `Bold.ttf` and `Lucide.ttf`. The Windows build uses MSVC v145, `qui.slnx`, the Windows SDK and the headers in `include/qui/backend/vendor/`. GPU selection follows the system. `qui.exe --benchmark` (CMake target `qui_demo`) times scrolling for 21, 1000 and 10000 invoices. Redirect stdout for GUI builds.
 
 ## Repository map
 
