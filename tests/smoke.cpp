@@ -66,6 +66,29 @@ static void check_backend() {
     begin_ui_frame();
     assert(g_bk.instances.empty() && g_bk.batches.empty());
 
+    // The four rounded edge strips and solid interior must tile the padded box.
+    const Rectangle box{30.5f, 35.25f, 260, 160};
+    draw_sdf_rect(box, 18, WHITE, 2, WHITE, 10, {-3, 5}, WHITE);
+    assert(g_bk.batches.size() == 1 && g_bk.instances.size() == 5);
+    float area = 0;
+    for (const auto& item : g_bk.instances) {
+        const auto& b = item.bounds;
+        area += b[2] * b[3];
+        if (item.params[3] == 0) {
+            assert(b[0] + item.source[0] == box.x && b[1] + item.source[1] == box.y);
+            assert(item.source[2] == box.width && item.source[3] == box.height);
+        }
+    }
+    assert(area == (box.width + 27) * (box.height + 29));
+    begin_ui_frame();
+    push_scissor({100, 100, 20, 20});
+    draw_sdf_rect(box, 18, WHITE);
+    assert(g_bk.instances.size() == 1 && g_bk.instances[0].params[3] == 2);
+    draw_sdf_rect(box, 18, {255, 255, 255, 200}, 2, WHITE, 10, {}, WHITE);
+    assert(g_bk.instances.size() == 2 && g_bk.instances.back().params[3] == 0);
+    pop_scissor();
+    begin_ui_frame();
+
     // A wider menu moves only the count, keeping the title at the left inset.
     const auto previous_font = g_ctx.fonts.regular;
     g_ctx.fonts.regular = &font;

@@ -25,6 +25,7 @@ Git tracks `Lucide.hpp` with an uppercase L. Regenerate from `Lucide.json` with 
 
 - The vendored headers retain their licenses. `sokol_gfx.h` comes from floooh/sokol at `22c9cc2a6751d8d9987f684fd5fc49590586437c`. `stb_truetype.h` comes from nothings/stb at `21866938dc8288aec83f31bb02e655a0d3847cd7`. Only load trusted local font files.
 - To update shaders use the Windows binary from floooh/sokol-tools-bin at `4f5b2796806875dcf0a5a5dfa9f9dab462726a5e`. From the repository root run `sokol-shdc -i include/qui/backend/ui.glsl -o include/qui/backend/shaders.h -l hlsl5:glsl410 --ifdef -b --no-log-cmdline`. Check in both files. HLSL bytecode is embedded for Windows.
+- For large opaque rectangles, shapes.hpp splits the original SDF quad into four edge strips and a solid center using the glyph shader with constant UVs. Keep atlas pixel (0, 0) white across growth. Translucent fills use the original quad since their shadows can show through. tests/smoke.cpp checks strip geometry, clipping and fallback. The Direct3D benchmark reports the DXGI adapter name.
 - The shader consumes eight float4 attributes per instance. The last component of params selects rectangle (0), line (1), glyph (2) or premultiplied transition texture (3). Keep the order in sync with `Instance`. Preserve draw order across clip changes. Atlas coordinates are in pixels so growth cannot invalidate queued glyphs.
 
 ## Frame, input, and overlay contracts
