@@ -247,6 +247,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="AGENTS.md" />
+    <None Include="build-gcc.cmd" />
+    <None Include="build-gcc.ps1" />
     <None Include="CMakeLists.txt" />
     <None Include="include\qui\backend\ui.glsl" />
   </ItemGroup>

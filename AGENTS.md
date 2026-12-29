@@ -1,7 +1,7 @@
 # Working on qui
 
 C++20 desktop UI library using Sokol. The public umbrella is `qui.hpp`. Compile `qui.cpp` once or define `QUI_IMPLEMENTATION` before the umbrella in one translation unit. The CMake target `qui` already compiles the implementation.
-Run the demo from the repository root or the directory containing `Regular.ttf`, `Bold.ttf` and `Lucide.ttf`. The Windows build uses MSVC v145, `qui.slnx`, the Windows SDK and the headers in `include/qui/backend/vendor/`. GPU selection follows the system. `qui.exe --benchmark` (CMake target `qui_demo`) times scrolling for 21, 1000 and 10000 invoices. Redirect stdout for GUI builds.
+Run the demo from the repository root or the directory containing `Regular.ttf`, `Bold.ttf` and `Lucide.ttf`. The Visual Studio build uses MSVC v145, `qui.slnx`, the Windows SDK and the headers in `include/qui/backend/vendor/`. GPU selection follows the system. `qui.exe --benchmark` (CMake target `qui_demo`) times scrolling for 21, 1000 and 10000 invoices. Redirect stdout for GUI builds.
 
 ## Repository map
 
@@ -92,5 +92,6 @@ Git tracks `Lucide.hpp` with an uppercase L. Regenerate from `Lucide.json` with 
 - Maximize code reusability, this is intended to be a flexible, richful and simple-to-use library, and for the same reason avoid member privateness.
 - Make preferences/clarifying questions if any.
 - Keep this document updated with future code changes, be specific so the next agent will spend less tokens searching for stuff.
+- On Windows with MinGW-w64 GCC, run .\build-gcc.cmd for Release or .\build-gcc.cmd Debug -Test for smoke, context_menu and the standalone headers. The launcher forwards to build-gcc.ps1. It looks for g++ on PATH, then under ~/Desktop/mingw64, C:\mingw64 and MSYS2. Use -Compiler "C:\mingw64\bin\g++.exe" to override detection. The script sets PATH temporarily, links the GCC runtimes statically and copies all three fonts next to build/gcc/<Configuration>/qui_demo.exe.
 - In x64 Visual Studio Developer PowerShell run `.\tests\check.ps1` for isolated headers and headless tests, then `msbuild qui.vcxproj /p:Platform=x64 /p:Configuration=Release`.
 - For CMake 3.24+ use `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, `cmake --build build --config Release` and `ctest --test-dir build -C Release --output-on-failure`. Use a compiler with C++20 std::format and chrono support. On Linux install OpenGL and X11 development headers. CMake locates GLFW 3.4 or fetches its pinned source on non-Windows platforms.
