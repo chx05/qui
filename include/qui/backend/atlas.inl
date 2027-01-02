@@ -50,6 +50,9 @@ namespace qui::detail {
         bool dirty = true;
         std::vector<unsigned char> pixels = std::vector<unsigned char>(width * height);
 
+        // Glyph packing starts at (1, 1). Reserve the top-left texel for solid quads.
+        Atlas() { pixels[0] = 255; }
+
         Rectangle insert(const unsigned char* src, int w, int h, float weight) {
             if (!src || w < 1 || h < 1) return {};
             const int extra = weight > 0.001f ? 1 : 0;

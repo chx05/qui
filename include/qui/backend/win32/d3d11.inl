@@ -1,5 +1,6 @@
 #pragma once
 #include "window.inl"
+#include <string>
 
 namespace qui::detail {
     using Microsoft::WRL::ComPtr;
@@ -17,6 +18,7 @@ namespace qui::detail {
         ComPtr<IDCompositionVisual> visual;
         int width = 0, height = 0;
         bool synced = true;
+        std::string name = "Sokol / Direct3D 11";
 
         bool create(sg_environment& env, bool vsync) {
             synced = vsync;
@@ -33,6 +35,14 @@ namespace qui::detail {
             ComPtr<IDXGIFactory2> factory;
             if (FAILED(device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
                 FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) return false;
+
+            DXGI_ADAPTER_DESC info{};
+            char description[512]{};
+            if (SUCCEEDED(adapter->GetDesc(&info)) &&
+                WideCharToMultiByte(CP_UTF8, 0, info.Description, -1, description, sizeof(description), nullptr, nullptr)) {
+                name += " / ";
+                name += description;
+            }
 
             DXGI_SWAP_CHAIN_DESC1 desc{};
             desc.Width = width = g_bk.fb_width;
@@ -83,5 +93,5 @@ namespace qui::detail {
         }
     };
     inline Composition surface;
-    const char* renderer_name() { return "Sokol / Direct3D 11"; }
+    const char* renderer_name() { return surface.name.c_str(); }
 }

@@ -33,13 +33,40 @@ namespace qui::detail {
         const float pad = shadow_spread > 0.01f ? shadow_spread + 2 : 2;
         const float x = pad + std::max(0.f, -shadow_offset.x);
         const float y = pad + std::max(0.f, -shadow_offset.y);
-        submit({
+        const Instance rect{
             {box.x - x, box.y - y, box.width + 2 * pad + std::abs(shadow_offset.x),
                 box.height + 2 * pad + std::abs(shadow_offset.y)},
             {x, y, box.width, box.height}, {radius, border_width, shadow_spread, 0},
             {shadow_offset.x, shadow_offset.y}, rgba(fill_color), rgba(border_color),
             rgba(shadow_color), rgba(rim_color)
-        });
+        };
+
+        // Keep the distance and shadow calculations on the edges. An opaque
+        // interior hides the shadow and needs only a constant white mask.
+        const float inset = std::max(0.f, border_width) + 2;
+        const float side = std::max(inset, radius + 2);
+        const float left = std::ceil(box.x + side), right = std::floor(box.x + box.width - side);
+        const float top = std::ceil(box.y + inset), bottom = std::floor(box.y + box.height - inset);
+        if (fill_color.a != 255 || right <= left || bottom <= top || (right - left) * (bottom - top) < 16384) {
+            submit(rect);
+            return;
+        }
+
+        // Preserve the original box in each strip's local coordinates.
+        const auto strip = [&](float x0, float y0, float x1, float y1) {
+            Instance edge = rect;
+            edge.bounds = {x0, y0, x1 - x0, y1 - y0};
+            edge.source[0] = box.x - x0;
+            edge.source[1] = box.y - y0;
+            submit(edge);
+        };
+        const auto& b = rect.bounds;
+        strip(b[0], b[1], b[0] + b[2], top);
+        strip(b[0], bottom, b[0] + b[2], b[1] + b[3]);
+        strip(b[0], top, left, bottom);
+        strip(right, top, b[0] + b[2], bottom);
+        submit({{left, top, right - left, bottom - top}, {0.5f, 0.5f, 0, 0},
+            {0, 0, 0, 2}, {}, rect.fill, {}, {}, {}});
     }
 
     inline void draw_sdf_line(Vector2 a, Vector2 b, float thickness, Color color) {
