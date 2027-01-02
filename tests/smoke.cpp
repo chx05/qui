@@ -311,8 +311,15 @@ static void check_quantity_pair(const qui::HorizontalList& row, const char* firs
         && right.options.profile == Profile::Text);
 }
 
-static void check_article_footer(const demo::ArticleCard& card, const char* first, const char* separator, const char* last) {
+static void check_article_footer(const demo::ArticleCard& card, const char* first, const char* separator, const char* last,
+    const char* count = nullptr) {
     const auto footer = card.footer();
+    if (count) {
+        const auto& row = dynamic_cast<qui::SplitRow&>(*footer);
+        assert(dynamic_cast<qui::IconedText&>(*row.left).content == count);
+        check_quantity_pair(dynamic_cast<qui::HorizontalList&>(*row.right), first, separator, last);
+        return;
+    }
     const auto& aligned = dynamic_cast<qui::Aligned&>(*footer);
     assert(aligned.options.align == qui::Align::End);
     check_quantity_pair(dynamic_cast<qui::HorizontalList&>(*aligned.child), first, separator, last);
@@ -320,7 +327,20 @@ static void check_article_footer(const demo::ArticleCard& card, const char* firs
 
 static void check_inventory() {
     using namespace demo;
-    const Article sample{ "2000000000015", "Desk tray", 100, 200, 300, 450, 1, 37 };
+    const Article sample{ "2000000000015", "Desk tray", 100, 200, 300, 450,
+        { { "001.001.001", 1, 7 }, { "a01.b23.1C4", 0, 30 } } };
+    assert(sample.locations.size() == 2 && sample.stock().total() == 38);
+    assert(sample.locations.contains("A01.B23.1C4") && matches_article(sample, "a01.b23.1c4"));
+    ArticleLocations locations = sample.locations;
+    assert(!locations.add({ "A01.B23.1c4", 1 }) && !locations.add({ "002.002.002", 0 }));
+    for (auto bad : { "", "001.001.00", "001.001.0000", "001-001.001", "001.001.0_0", "001..01.001" })
+        assert(!locations.add({ bad, 1 }));
+    assert(locations == sample.locations);
+    assert(locations.add({ "002.002.002", 4294967295u, 4294967295u }));
+    assert(locations.stock().free_qty == 4294967296ULL && locations.stock().total() == 8589934628ULL);
+    assert(locations.set_free("002.002.002", 0) && locations.size() == 3);
+    assert(locations.add({ "003.003.003", 5 }) && locations.set_free("003.003.003", 0));
+    assert(!locations.contains("003.003.003") && !locations.set_free("003.003.003", 6));
     assert(sample.volume_dm3() == 6.0);
     assert(sample.to_quoted_row() == R"("2000000000015","Desk tray","100","200","300","6","450","1","37")");
     assert((Article{ "1", "A", 210, 148, 12 }.formatted_volume() == "0.37"));
@@ -331,7 +351,7 @@ static void check_inventory() {
     DetailedArticleCard rounded_card(rounded_article);
     const auto rounded_fields = rounded_card.details();
     assert(dynamic_cast<Text&>(*dynamic_cast<SplitRow&>(*rounded_fields.children[4]).right).content == "0.37 dm\xC2\xB3");
-    InventoryView view({ sample, { "2000000000022", "Pen", 145, 12, 10, 9.5, 0 } });
+    InventoryView view({ sample, { "2000000000022", "Pen", 145, 12, 10, 9.5 } });
     assert(view.refresh().controls(view.masks, 500).get() == &view.masks);
     auto& base = dynamic_cast<ArticleCard&>(*view.cards.grid().children.front());
     auto& article = base.record;
@@ -341,8 +361,8 @@ static void check_inventory() {
     });
     auto fields = base.details();
     assert(fields.children.size() == 1 && dynamic_cast<IconedText&>(*fields.children.front()).content == "Desk tray");
-    check_article_footer(base, "1", "+", "37");
-    check_article_footer(dynamic_cast<ArticleCard&>(*view.cards.grid().children.back()), "0", "+", "0");
+    check_article_footer(base, "1", "+", "37", "2 locations");
+    check_article_footer(dynamic_cast<ArticleCard&>(*view.cards.grid().children.back()), "0", "+", "0", "0 locations");
     assert(matches_article(article, "1 + 37") && matches_article(article, "37"));
     assert(matches_article(article, article.number) && matches_article(article, "#2000000000015"));
     view.search.content = "TRAY";
@@ -352,7 +372,7 @@ static void check_inventory() {
     assert(view.cards.grid().children.size() == 1 && view.masks.selected_item()->text() == "Detailed");
     auto& detailed = dynamic_cast<DetailedArticleCard&>(*view.cards.grid().children.front());
     assert(&detailed.record == &article);
-    check_article_footer(detailed, "1", "+", "37");
+    check_article_footer(detailed, "1", "+", "37", "2 locations");
     fields = detailed.details();
     assert(fields.children.size() == 6);
     std::size_t row = 1;
@@ -364,7 +384,7 @@ static void check_inventory() {
     view.handle_menu_action(article, "modify");
     auto& editor = *view.editor;
     auto check_stock = [&](const char* total) {
-        const auto form = editor.fields();
+        const auto form = editor.article_fields();
         assert(form.children.size() == 6);
         const auto& stock = dynamic_cast<HorizontalList&>(*form.children.back());
         assert(stock.children.size() == 3);
@@ -374,26 +394,24 @@ static void check_inventory() {
             const auto& heading = dynamic_cast<IconedText&>(*field.children[0]);
             assert(heading.icon == to_icon_codepoint(icon) && heading.content == label);
             auto& box = dynamic_cast<UnitBox&>(*field.children[1]);
-            assert(box.unit.text() == "pcs" && box.options.disabled == (index != 0));
+            assert(box.unit.text() == "pcs" && box.options.disabled);
             return &box;
         };
-        assert(column(0, Lucide::boxes, "Free") == &editor.quantity);
+        assert(column(0, Lucide::boxes, "Free") == &editor.free);
         assert(column(1, Lucide::lock_keyhole, "Allocated")->content == "37");
         assert(column(2, Lucide::sigma, "Total")->content == total);
     };
-    assert(!editor.is_dirty() && editor.is_valid() && editor.quantity.unit.text() == "pcs");
+    assert(!editor.is_dirty() && editor.is_valid() && editor.location_grid.grid().children.size() == 2);
     check_stock("38");
-    for (auto invalid : { "", "-1", "1.5", "4294967296" }) {
-        editor.quantity.content = invalid;
-        assert(editor.is_dirty() && !editor.is_valid() && !editor.apply_changes());
-        check_stock("-");
-    }
-    editor.quantity.content = "4294967295";
+    assert(editor.locations.set_free("001.001.001", 4294967295u));
+    editor.refresh_locations();
     check_stock("4294967332");
-    editor.quantity.content = "0";
-    assert(editor.is_dirty() && editor.is_valid() && article.free_qty == 1);
+    assert(editor.locations.set_free("001.001.001", 0));
+    editor.refresh_locations();
+    assert(editor.is_dirty() && editor.is_valid() && article.stock().free_qty == 1);
     check_stock("37");
-    editor.quantity.content = "1";
+    assert(editor.locations.set_free("001.001.001", 1));
+    editor.refresh_locations();
     assert(!editor.is_dirty());
     assert(editor.height.unit.text() == "mm" && editor.weight.unit.text() == "gr");
     assert(MeasurementBox("mm", 0.00001).value() == 0.00001);
@@ -410,8 +428,7 @@ static void check_inventory() {
     editor.weight.content = "201.5";
     assert(editor.apply_changes() && !editor.is_dirty());
     assert(article.volume_dm3() == 1.01 && article.weight_g == 201.5 && article.name == "Letter holder");
-    assert(article.number == sample.number && article.free_qty == sample.free_qty
-        && article.allocated_qty == sample.allocated_qty);
+    assert(article.number == sample.number && article.locations == sample.locations);
     view.invalidate_records();
     view.refresh();
     assert(view.cards.grid().children.empty());
@@ -420,7 +437,7 @@ static void check_inventory() {
 static void check_order_articles() {
     using namespace demo;
     InventoryView inventory({ { "A", "Tray" },
-        { .number = "B", .name = "Pen", .free_qty = 325, .allocated_qty = 42 }, { "C", "Lamp" } });
+        { .number = "B", .name = "Pen", .locations = { { "001.001.001", 300, 40 }, { "001.001.002", 25, 2 } } }, { "C", "Lamp" } });
     inventory.search.content = "Lamp";
     inventory.search.update(0, true);
     inventory.refresh();

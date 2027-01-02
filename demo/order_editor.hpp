@@ -36,12 +36,12 @@ struct OrderArticleCard : ArticleCard {
 
     void on_hover() override {
         ArticleCard::on_hover();
-        if (!line.in_inventory || line.requested > record.free_qty)
+        if (!line.in_inventory || line.requested > record.stock().free_qty)
             draw_border = g_style.color(ColorSlot::Error);
     }
 
     Child footer() const override {
-        const auto free_qty = line.in_inventory ? std::optional{ record.free_qty } : std::nullopt;
+        const auto free_qty = line.in_inventory ? std::optional{ record.stock().free_qty } : std::nullopt;
         return make_child(Aligned({ .align = Align::End },
             quantity_pair(line.requested, "/", free_qty)));
     }

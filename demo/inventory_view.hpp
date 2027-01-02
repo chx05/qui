@@ -18,8 +18,11 @@ namespace demo {
 
 inline bool matches_article(const Article& article, std::string_view query) {
     const SearchQuery search{ query };
-    if (query.empty() || search.contains(article.formatted_number())
-        || search.contains(std::format("{} + {}", article.free_qty, article.allocated_qty))) return true;
+    if (query.empty() || search.contains(article.formatted_number())) return true;
+    const auto stock = article.stock();
+    if (search.contains(std::format("{} + {}", stock.free_qty, stock.allocated_qty))) return true;
+    for (const auto& location : article.locations)
+        if (search.contains(location.code)) return true;
     for (const auto& field : Article::copy_fields())
         if (search.contains(field.read(article))) return true;
     return false;
@@ -61,7 +64,7 @@ struct InventoryView : EntityView<InventoryViewOptions> {
             number += Ean13Box::check_digit(number);
             if (!codes.contains(number)) break;
         }
-        editor.emplace(std::make_unique<Article>(number, "New article", 1, 1, 1, 1, 0, 0));
+        editor.emplace(std::make_unique<Article>(number, "New article", 1, 1, 1, 1));
         editor->code.available = [codes = std::move(codes)](std::string_view code) {
             return !codes.contains(std::string(code));
         };

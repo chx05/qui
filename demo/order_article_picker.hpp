@@ -47,7 +47,7 @@ struct OrderArticlePicker {
                 refresh();
                 for (auto& child : grid.children) {
                     auto& card = static_cast<ArticleCard&>(*child);
-                    card.options.disabled = !card.record.free_qty;
+                    card.options.disabled = !card.record.stock().free_qty;
                     if (hidden.erase(&card.record)) grid.selection.ids.insert(card.id);
                 }
             }
@@ -76,7 +76,7 @@ struct OrderArticlePicker {
 
         bool is_valid() const override {
             const auto quantity = value();
-            return quantity && *quantity > 0 && *quantity <= article.free_qty;
+            return quantity && *quantity > 0 && *quantity <= article.stock().free_qty;
         }
 
         bool show_error_border() const override { return !is_valid(); }
@@ -126,7 +126,7 @@ struct OrderArticlePicker {
         VerticalList fields({ .gap = 16.0f, .align = Align::Stretch, .padding_x = 6.0f });
         for (auto* input : selected) {
             const auto& article = input->article;
-            const auto stock = input->in_inventory ? std::format("{} free", article.free_qty) : "-";
+            const auto stock = input->in_inventory ? std::format("{} free", article.stock().free_qty) : "-";
             fields.add(VerticalList({ .gap = 6.0f, .align = Align::Stretch },
                 BoldText(article.name, { .size = TextSize::SuperRegular, .wrap = true }),
                 Text(std::format("{}   /   {}", article.formatted_number(), stock),

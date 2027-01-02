@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <format>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -54,8 +55,14 @@ namespace qui::detail {
         }
     }
 
-    inline void clip(Rectangle) { ++clip_depth; }
-    inline void unclip() { assert(clip_depth > 0); --clip_depth; }
+    // Clip nested views so offscreen grid cards cannot intercept clicks on a modal footer.
+    inline void clip(Rectangle bounds) {
+        if (++clip_depth > 1) push_scissor(bounds);
+    }
+    inline void unclip() {
+        assert(clip_depth > 0);
+        if (clip_depth-- > 1) pop_scissor();
+    }
 }
 
 #define GetFrameTime() (1.0f / 30.0f)
@@ -285,9 +292,9 @@ static void test_inventory() {
         using InventoryView::InventoryView;
         void render(Rectangle bounds) override { render_dialogs(bounds); }
     };
-    Dialogs view({ { "2000000000022", "Pen", 145, 12, 10, 9.5, 300, 25 } });
+    Dialogs view({ { "2000000000022", "Pen", 145, 12, 10, 9.5, { { "001.001.001", 300, 25 } } } });
     auto& card = dynamic_cast<ArticleCard&>(*view.cards.grid().children.front());
-    const Rectangle bounds{ 0, 0, 640, 680 };
+    const Rectangle bounds{ 0, 0, 1100, 800 };
     auto open = [&] {
         mouse = { 10, 10 };
         card.on_right_click();
@@ -315,59 +322,107 @@ static void test_inventory() {
     view.handle_menu_action(card.record, action->key);
     auto settle = [&] { for (int i = 0; i < 10; ++i) frame(view, bounds, {}, Event::None); };
     settle();
-    assert(controls.size() == 9 && !view.editor->is_dirty());
-    assert(controls[5].x == controls[0].x && controls[5].width > 120);
-    for (int i : { 6, 7 }) {
-        assert(controls[i].width == controls[5].width && controls[i].y == controls[5].y);
-        const Vector2 p{ controls[i].x + 8, controls[i].y + 8 };
+    auto click = [&](Rectangle r) {
+        const Vector2 p{ r.x + 8, r.y + 8 };
         frame(view, bounds, p, Event::Press);
         frame(view, bounds, p, Event::Release);
+    };
+    assert(controls.size() == 10 && !view.editor->is_dirty());
+    assert(nested_cards.size() == 1 && nested_cards.front().x > controls[1].x + controls[1].width);
+    assert(controls[6].x == controls[1].x && controls[6].width > 120);
+    for (int i : { 6, 7, 8 }) {
+        assert(controls[i].width == controls[6].width && controls[i].y == controls[6].y);
+        click(controls[i]);
         assert(!g_ctx.focused_input_id);
     }
-    const Vector2 free_input{ controls[5].x + 8, controls[5].y + 8 };
-    frame(view, bounds, free_input, Event::Press);
-    frame(view, bounds, free_input, Event::Release);
-    auto& quantity = view.editor->quantity;
-    assert(g_ctx.focused_input_id == quantity.id && quantity.value() == 300);
+    auto edit = [&] {
+        click(nested_cards.front());
+        settle();
+        auto& dialog = *view.editor->location_editor;
+        assert(dialog.dialog.modal.open && dialog.code.options.disabled && dialog.code.content == "001.001.001");
+        assert(dialog.quantity.value() == 300 && dialog.dialog.next.options.disabled);
+    };
+    edit();
+    auto& dialog = *view.editor->location_editor;
+    click(nested_inputs.back());
+    auto& quantity = dialog.quantity;
+    assert(g_ctx.focused_input_id == quantity.id);
     quantity.sel_anchor = 0;
     quantity.cursor = 3;
     paste = "1.5";
     frame(view, bounds, {}, Event::None);
-    assert(!view.editor->is_dirty());
+    assert(quantity.value() == 300);
     paste = "0";
     frame(view, bounds, {}, Event::None);
     paste = nullptr;
-    assert(controls.size() == 10 && !view.editor->apply.options.disabled && quantity.value() == 0);
-    frame(view, bounds, {}, Event::None);
-    assert(view.editor->allocated.content == "25" && view.editor->total.content == "25");
-    assert(card.record.free_qty == 300);
+    assert(!dialog.dialog.next.options.disabled && quantity.value() == 0);
+    click(controls.back());
+    settle();
+    assert(view.editor->is_dirty() && view.editor->locations.size() == 1);
+    assert(view.editor->free.content == "0" && view.editor->allocated.content == "25" && view.editor->total.content == "25");
+    assert(card.record.stock().free_qty == 300);
     frame(view, bounds, {}, Event::Escape);
     settle();
     assert(view.editor->discard.modal.open);
-    const Vector2 discard{ controls.back().x + 8, controls.back().y + 8 };
-    frame(view, bounds, discard, Event::Press);
-    frame(view, bounds, discard, Event::Release);
+    click(controls.back());
     settle();
     settle();
-    assert(!view.editor && card.record.free_qty == 300);
+    assert(!view.editor && card.record.stock().free_qty == 300);
 
     view.handle_menu_action(card.record, "modify");
     settle();
-    view.editor->quantity.clear();
+    edit();
+    view.editor->location_editor->quantity.clear();
     frame(view, bounds, {}, Event::None);
-    assert(controls.size() == 10 && view.editor->apply.options.disabled);
-    view.editor->quantity.content = "0";
+    assert(view.editor->location_editor->dialog.next.options.disabled);
+    view.editor->location_editor->quantity.content = "0";
+    frame(view, bounds, {}, Event::None);
+    click(controls.back());
+    settle();
     view.editor->weight.clear();
     frame(view, bounds, {}, Event::None);
-    assert(controls.size() == 10 && view.editor->apply.options.disabled);
+    assert(view.editor->apply.options.disabled);
     view.editor->weight.content = "10,5";
     frame(view, bounds, {}, Event::None);
     assert(!view.editor->apply.options.disabled);
-    const Vector2 apply{ controls.back().x + 8, controls.back().y + 8 };
-    frame(view, bounds, apply, Event::Press);
-    frame(view, bounds, apply, Event::Release);
+    click(controls.back());
     settle();
-    assert(!view.editor && card.record.weight_g == 10.5 && card.record.free_qty == 0 && card.record.allocated_qty == 25);
+    assert(!view.editor && card.record.weight_g == 10.5 && card.record.stock().free_qty == 0
+        && card.record.stock().allocated_qty == 25);
+
+    for (int i = 1; i <= 20; ++i)
+        assert(card.record.locations.add({ std::format("A01.001.{:03}", i), 2 }));
+    view.handle_menu_action(card.record, "modify");
+    view.editor->modal.opacity = 1.0f;
+    settle();
+    auto& editor = *view.editor;
+    assert(editor.location_grid.grid().children.size() == 21 && grid_thumb.height > 0);
+    assert(nested_cards[0].y == nested_cards[1].y && nested_cards[0].x < nested_cards[1].x);
+    const auto first = nested_cards.front();
+    const auto add = controls.front();
+    frame(view, bounds, { first.x + 8, first.y + 8 }, Event::None, -1);
+    assert(editor.location_grid.scroll.scroll_y > 0 && editor.modal.scroll.scroll_y == 0);
+    assert(controls.front().y == add.y && nested_cards.front().y < first.y);
+    const Rectangle narrow{ 0, 0, 420, 400 };
+    frame(view, narrow, {}, Event::None);
+    assert(nested_cards.empty());
+    editor.compact.active_tab_id = editor.compact.tabs.back().tab_id;
+    frame(view, narrow, {}, Event::None);
+    assert(grid_thumb.height > 0 && nested_cards[0].y < nested_cards[1].y);
+    editor.location_grid.scroll.scroll_y = 0;
+    settle();
+    click(nested_cards[1]);
+    settle();
+    assert(editor.location_editor->code.content == "A01.001.001");
+    editor.location_editor->quantity.content = "0";
+    frame(view, bounds, {}, Event::None);
+    click(controls.back());
+    settle();
+    assert(editor.locations.size() == 20 && !editor.locations.contains("A01.001.001"));
+    assert(editor.free.content == "38" && editor.total.content == "63" && card.record.stock().free_qty == 40);
+    click(controls.back());
+    settle();
+    assert(!view.editor && card.record.stock().total() == 63 && card.record.locations.size() == 20);
 }
 
 static void test_new_article() {
@@ -385,7 +440,7 @@ static void test_new_article() {
     view.refresh();
     assert(view.cards.grid().children.empty());
     auto step = [&](Vector2 p = {}, Event e = Event::None) {
-        frame(view, { 0, 0, 640, 800 }, p, e);
+        frame(view, { 0, 0, 1100, 800 }, p, e);
     };
     auto settle = [&] { for (int i = 0; i < 12; ++i) step(); };
     auto click = [&](Rectangle r) {
@@ -398,28 +453,25 @@ static void test_new_article() {
         assert(panel.x > view.masks.measure(640, 40).width && view.new_article.options.profile == Profile::Primary);
         click(panel);
         settle();
-        assert(view.editor && controls.size() == 9);
+        assert(view.editor && controls.size() == 12);
         const auto& editor = *view.editor;
         assert(editor.draft && !editor.is_dirty() && editor.is_valid());
         assert(editor.apply.label.text() == "Import" && !editor.apply.options.disabled);
-        assert(editor.cancel.options.profile == Profile::Neutral && controls[7].x == controls[0].x);
-        assert(editor.name.content == "New article" && editor.quantity.content == "0");
+        assert(editor.cancel.options.profile == Profile::Neutral && controls[10].x == controls[1].x);
+        assert(editor.name.content == "New article" && editor.total.content == "0" && editor.locations.empty());
         assert(editor.height.value() == 1 && editor.width.value() == 1
             && editor.depth.value() == 1 && editor.weight.value() == 1);
     };
     open();
     assert(view.editor->code.content == "2000000000022"); // The first code is filtered out.
-    const auto cancel = controls[7], submit = controls[8];
-    view.editor->quantity.content = "5";
-    assert(view.editor->is_dirty());
-    view.editor->quantity.content = "0";
+    const auto cancel = controls[10], submit = controls[11];
     click(cancel);
     settle();
     assert(!view.editor && view.rows.size() == 1);
 
     open();
     auto& editor = *view.editor;
-    click(controls[0]);
+    click(controls[1]);
     editor.code.sel_anchor = 0;
     editor.code.cursor = 13;
     for (auto invalid : { "123x", "12345678901234", "123\n456" }) {
@@ -437,24 +489,48 @@ static void test_new_article() {
     assert(!editor.is_valid());
     editor.code.content = "4006381333931";
     assert(editor.is_valid() && !editor.code.show_error_border());
-    click(controls[1]);
+    click(controls[2]);
     editor.name.content = "  ";
-    click(controls[6]);
+    click(controls[3]);
     assert(editor.name.show_error_border() && editor.apply.options.disabled);
     editor.name.content = "New article";
-    for (auto bad : { "", "-1", "1.5", "4294967296" }) {
-        editor.quantity.content = bad;
-        assert(!editor.is_valid() && !editor.apply_changes());
+    click(controls[0]); // Add a location.
+    settle();
+    auto& location = *editor.location_editor;
+    assert(location.dialog.modal.open && !location.code.options.disabled);
+    click(nested_inputs.front());
+    for (auto bad : { "123.00!.A0B", "123.001.a0b4", "123.001.\na0b" }) {
+        paste = bad;
+        step();
+        assert(location.code.content.empty() && !location.valid(editor.locations));
     }
-    click(submit);
-    assert(editor.quantity.show_error_border() && !editor.modal.closing);
-    editor.quantity.content = "12";
+    paste = "123.001.a0b";
+    step();
+    paste = nullptr;
+    assert(location.valid(editor.locations));
+    for (auto bad : { "", "-1", "1.5", "4294967296", "0" }) {
+        location.quantity.content = bad;
+        assert(!location.valid(editor.locations));
+    }
+    location.quantity.content = "12";
+    step();
+    click(controls.back());
+    settle();
+    assert(editor.locations.contains("123.001.A0B") && editor.free.content == "12" && nested_cards.size() == 1);
+    click(controls[0]);
+    settle();
+    location.code.content = "123.001.A0b";
+    step();
+    assert(location.dialog.next.options.disabled);
+    step({}, Event::Escape);
+    settle();
+    assert(!location.dialog.modal.open && !editor.discard.modal.open);
     step({}, Event::Escape);
     settle();
     assert(editor.discard.modal.open);
-    click(controls[9]); // Keep editing
+    click(controls[12]); // Keep editing
     settle();
-    assert(!editor.discard.modal.open && editor.quantity.value() == 12);
+    assert(!editor.discard.modal.open && editor.locations.size() == 1);
     click(cancel);
     settle();
     assert(editor.discard.modal.open);
@@ -472,18 +548,25 @@ static void test_new_article() {
     open();
     assert(view.editor->code.content == "2000000000039");
     view.editor->code.content = "0123456789012";
-    view.editor->quantity.content = "23";
+    click(controls[0]);
+    settle();
+    view.editor->location_editor->code.content = "b02.123.01x";
+    view.editor->location_editor->quantity.content = "23";
+    step();
+    click(controls.back());
+    settle();
     view.editor->weight.content = "2,5";
     click(submit);
     settle();
     const auto& added = view.rows.back().record;
     assert(view.rows.size() == 3 && added.number == "0123456789012" && added.weight_g == 2.5);
-    assert(added.free_qty == 23 && added.allocated_qty == 0);
+    assert(added.locations.size() == 1 && added.locations.contains("B02.123.01X"));
+    assert(added.stock().free_qty == 23 && added.stock().allocated_qty == 0);
 }
 
 static void test_order_article_border() {
     using namespace demo;
-    OrderArticle line{ { .number = "A", .free_qty = 5, .allocated_qty = 20 }, 6, true };
+    OrderArticle line{ { .number = "A", .locations = { { "001.001.001", 5, 20 } } }, 6, true };
     OrderArticleCard card(line);
     push_style_color(ColorSlot::Error, { 229, 33, 38 });
     auto error_border = [&](Vector2 point) {
@@ -496,7 +579,7 @@ static void test_order_article_border() {
     assert(!error_border({ 20, 20 }));
     line.requested = 4;
     assert(!error_border({}));
-    line.article.free_qty = 0;
+    assert(line.article.locations.set_free("001.001.001", 0));
     assert(error_border({}));
     line.in_inventory = false;
     assert(error_border({}) && error_border({ 20, 20 }));
@@ -507,7 +590,7 @@ static void test_grid_selection() {
     using namespace demo;
     int clicks = 0, right_clicks = 0;
     Card first(Spacer(60, 60), { .on_click = [&] { ++clicks; } });
-    OrderArticle line{ { .number = "B", .free_qty = 1 }, 2, true };
+    OrderArticle line{ { .number = "B", .locations = { { "001.001.001", 1 } } }, 2, true };
     Grid grid({ .columns = 2, .virtualize_rows = true }, first, OrderArticleCard(line));
     auto& second = dynamic_cast<Card&>(*grid.children.back());
     first.on_right_click_cb = [&] {
@@ -782,7 +865,7 @@ struct OrderDialogs : demo::OrdersView {
 static void test_new_order() {
     using namespace demo;
     using namespace std::chrono;
-    InventoryView inventory({ { "A", "Tray", 1, 2, 3, 4, 9 } });
+    InventoryView inventory({ { "A", "Tray", 1, 2, 3, 4, { { "00A.001.001", 9 } } } });
     OrderDialogs view({ { "ORD-1000" } }, { .inventory = &inventory });
     view.search.content = "Alex";
     view.search.update(0, true);
@@ -859,7 +942,7 @@ static void test_new_order() {
     assert(order.number == "CUSTOM-1" && order.received_at == received && !order.activated_at);
     assert(order.recipient_address == "Via Roma 1" && order.recipient_email == "alex@example.com"
         && order.recipient_name == "Alex");
-    assert(order.formatted_items() == "3 x A" && inventory.rows.front().record.free_qty == 9);
+    assert(order.formatted_items() == "3 x A" && inventory.rows.front().record.stock().free_qty == 9);
 
     view.open_new();
     settle();
@@ -876,7 +959,8 @@ static void test_new_order() {
 
 static void test_order_article_actions() {
     using namespace demo;
-    InventoryView inventory({ { "A", "Tray", 10, 20, 30, 40, 4 }, { "B", "Pen", 1, 2, 3, 4, 9 } });
+    InventoryView inventory({ { "A", "Tray", 10, 20, 30, 40, { { "00A.001.001", 4 } } },
+        { "B", "Pen", 1, 2, 3, 4, { { "00B.001.001", 9 } } } });
     OrderDialogs view({ Order{ .items = { { "B", 3 }, { "A", 1 }, { "B", 2 }, { "D", 4 } } } },
         { .inventory = &inventory });
     auto& order = view.rows.front().record;
@@ -991,13 +1075,18 @@ static void test_order_article_actions() {
     choose(open(0), 41); // Modify the single selected inventory article.
     assert(editor.article_editor && editor.article_editor->record.number == "B");
     editor.article_editor->name.content = "Blue pen";
-    editor.article_editor->quantity.content = "8";
+    click(nested_cards.back());
+    settle();
+    assert(editor.article_editor->location_editor->code.content == "00B.001.001");
+    editor.article_editor->location_editor->quantity.content = "8";
+    settle();
+    click(controls.back());
     settle();
     click(controls.back());
     settle();
     assert(inventory.rows.back().record.name == "Blue pen" && inventory.dirty);
     assert(editor.articles.at("B").article.name == "Blue pen" && !editor.is_dirty());
-    assert(editor.articles.at("B").article.free_qty == 8 && inventory.rows.back().record.free_qty == 8);
+    assert(editor.articles.at("B").article.stock().free_qty == 8 && inventory.rows.back().record.stock().free_qty == 8);
     assert(!editor.article_editor && editor.modal.open && grid.selected_count() == 1);
     click(nested_cards[1], false, true);
     choose(open(0), 113); // Multi-select Remove removes both B (including repeat) and A.
@@ -1032,7 +1121,7 @@ static void test_order_article_actions() {
     click(nested_cards[2], false, true);
     choose(open(0), 82);
     auto& mixed = view.editor->picker->selected;
-    assert(mixed.size() == 3 && mixed[2]->article.free_qty == 0 && mixed[2]->value() == 4);
+    assert(mixed.size() == 3 && mixed[2]->article.stock().free_qty == 0 && mixed[2]->value() == 4);
     assert(mixed[0]->in_inventory && !mixed[2]->in_inventory);
     mixed[0]->content = "2";
     mixed[1]->content = "4";
@@ -1042,7 +1131,7 @@ static void test_order_article_actions() {
     click(controls.back());
     settle();
     assert(!view.editor && order.formatted_items() == "2 x B\n1 x A\n4 x D\n3 x A");
-    assert(inventory.rows.front().record.free_qty == 4 && inventory.rows.back().record.free_qty == 8);
+    assert(inventory.rows.front().record.stock().free_qty == 4 && inventory.rows.back().record.stock().free_qty == 8);
 
     Order empty_order;
     OrderEditor empty_editor(empty_order);
@@ -1055,8 +1144,10 @@ static void test_order_article_actions() {
 
 static void test_order_article_picker() {
     using namespace demo;
-    InventoryView inventory({ { "A", "Tray", 1, 2, 3, 4, 9 }, { "B", "Pen", 1, 2, 3, 4, 5, 8 },
-        { "C", "Lamp", 1, 2, 3, 4, 1 }, { "D", "Folder", 1, 2, 3, 4, 0, 7 } });
+    InventoryView inventory({ { "A", "Tray", 1, 2, 3, 4, { { "00A.001.001", 9 } } },
+        { "B", "Pen", 1, 2, 3, 4, { { "00B.001.001", 2, 8 }, { "00B.001.002", 3 } } },
+        { "C", "Lamp", 1, 2, 3, 4, { { "00C.001.001", 1 } } },
+        { "D", "Folder", 1, 2, 3, 4, { { "00D.001.001", 0, 7 } } } });
     inventory.search.content = "Tray";
     inventory.search.update(0, true);
     inventory.refresh();
@@ -1223,7 +1314,7 @@ static void test_order_article_picker() {
     click(controls.back()); // Apply replaces both old A rows and appends B once.
     settle();
     assert(!view.editor && order.formatted_items() == "3 x A\n5 x B");
-    assert(inventory.rows.front().record.free_qty == 9 && inventory.rows.back().record.allocated_qty == 7);
+    assert(inventory.rows.front().record.stock().free_qty == 9 && inventory.rows.back().record.stock().allocated_qty == 7);
 }
 
 static void test_orders() {
